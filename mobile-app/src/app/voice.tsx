@@ -7,13 +7,16 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from 'expo-audio';
-import { BottomNav, Card, Eyebrow, Screen, SectionTitle } from '@/components/ui';
+import { BottomNav, Card, Eyebrow, Field, PrimaryButton, Screen, SectionTitle } from '@/components/ui';
 import { voiceLogs as demoVoiceLogs } from '@/data/mockData';
-import { listVoiceDrafts, reviewVoiceDraft, uploadVoiceDraft, type VoiceDraft } from '@/services/api';
+import { createExpense, getGroup, listVoiceDrafts, reviewVoiceDraft, uploadVoiceDraft, type ApiMember, type VoiceDraft } from '@/services/api';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
 
 type DisplayLog = { id: string; transcript: string; status: 'Accepted' | 'Pending' | 'Denied'; time: string };
+type EntryMode = 'voice' | 'manual';
+
+const manualCategories = ['Food', 'Transport', 'Hotel', 'Shopping', 'Entertainment', 'Extra'] as const;
 
 export default function VoiceScreen() {
   const { session } = useAppState();
@@ -26,6 +29,16 @@ export default function VoiceScreen() {
   const [newLogs, setNewLogs] = useState<DisplayLog[]>([]);
   const logs: DisplayLog[] = [...newLogs, ...demoVoiceLogs];
 
+  const [mode, setMode] = useState<EntryMode>('voice');
+  const [members, setMembers] = useState<ApiMember[]>([]);
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualAmount, setManualAmount] = useState('');
+  const [manualCategory, setManualCategory] = useState<string | null>(null);
+  const [manualPaidBy, setManualPaidBy] = useState<string | null>(null);
+  const [manualSaving, setManualSaving] = useState(false);
+  const [manualError, setManualError] = useState('');
+  const [manualSuccess, setManualSuccess] = useState('');
+
   useEffect(() => {
     if (!session) return;
     void listVoiceDrafts({ groupId: session.groupId, token: session.token })
@@ -36,7 +49,50 @@ export default function VoiceScreen() {
         time: new Date(item.updatedAt).toLocaleString(),
       }))))
       .catch(() => undefined);
+    void getGroup({ groupId: session.groupId, token: session.token })
+      .then((response) => setMembers(response.data.members))
+      .catch(() => undefined);
   }, [session]);
+
+  const selectedPaidBy = manualPaidBy ?? session?.memberId ?? null;
+
+  const submitManual = async () => {
+    if (!session) return;
+    setManualError('');
+    setManualSuccess('');
+    const amountNumber = Number(manualAmount);
+    if (manualTitle.trim().length < 2) {
+      setManualError('Title thoda lamba likho.');
+      return;
+    }
+    if (!amountNumber || amountNumber <= 0) {
+      setManualError('Sahi amount likho.');
+      return;
+    }
+    if (!manualCategory) {
+      setManualError('Category chuno.');
+      return;
+    }
+    setManualSaving(true);
+    try {
+      await createExpense({
+        groupId: session.groupId,
+        token: session.token,
+        title: manualTitle.trim(),
+        category: manualCategory,
+        amount: amountNumber,
+        paidByMemberId: selectedPaidBy ?? undefined,
+      });
+      setManualTitle('');
+      setManualAmount('');
+      setManualCategory(null);
+      setManualSuccess('Entry add ho gayi ✅ Home par dekho.');
+    } catch (reason) {
+      setManualError(reason instanceof Error ? reason.message : 'Entry save nahi ho saki.');
+    } finally {
+      setManualSaving(false);
+    }
+  };
 
   const uploadRecording = async (uri: string) => {
     if (!session) return;
@@ -105,30 +161,76 @@ export default function VoiceScreen() {
           <Text style={styles.subtitle}>Roman Urdu ya Hinglish mein bolo. AI pehle entry dikhayega; aap ke Accept ke baad hi kharcha save hoga.</Text>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={recorderState.isRecording ? 'Recording band karein' : 'Voice expense record karein'}
-          disabled={!session || processing || reviewing}
-          onPress={() => void toggleRecording()}
-          style={({ pressed }) => [pressed && styles.pressed, !session && styles.disabled]}
-        >
-          <Card tone={recorderState.isRecording ? 'orange' : 'lime'} style={styles.recorder}>
-            <View style={styles.mic}><Text style={styles.micEmoji}>{recorderState.isRecording ? '⏹️' : '🎙️'}</Text></View>
-            <View style={styles.recorderCopy}>
-              <Text style={styles.recorderTitle}>{recorderState.isRecording ? `Sun raha hoon… ${seconds}s` : 'Tap karke bolo'}</Text>
-              <Text style={styles.recorderText}>{recorderState.isRecording ? 'Tap dobara karo aur AI ko bhejo.' : '“Hotel 12000, sab ke liye.”'}</Text>
-            </View>
-            <View style={styles.wave}><Text style={styles.waveText}>{recorderState.isRecording ? '▇▃▆▂▅' : '▂▅▇▃▆'}</Text></View>
-          </Card>
-        </Pressable>
+        <View style={styles.modeSwitch}>
+          <Pressable onPress={() => setMode('voice')} style={[styles.modeButton, mode === 'voice' && styles.modeActive]}>
+            <Text style={[styles.modeText, mode === 'voice' && styles.modeTextActive]}>🎙️ Voice</Text>
+          </Pressable>
+          <Pressable onPress={() => setMode('manual')} style={[styles.modeButton, mode === 'manual' && styles.modeActive]}>
+            <Text style={[styles.modeText, mode === 'manual' && styles.modeTextActive]}>⌨️ Manual</Text>
+          </Pressable>
+        </View>
 
         {!session ? (
           <Card tone="raised" style={styles.notice}>
             <Text style={styles.noticeTitle}>🔐 Pehle group create ya join karein</Text>
-            <Text style={styles.noticeText}>Voice expense ko sahi member aur group mein save karne ke liye backend session chahiye.</Text>
+            <Text style={styles.noticeText}>Expense ko sahi member aur group mein save karne ke liye backend session chahiye.</Text>
           </Card>
         ) : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+
+        {mode === 'voice' ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={recorderState.isRecording ? 'Recording band karein' : 'Voice expense record karein'}
+              disabled={!session || processing || reviewing}
+              onPress={() => void toggleRecording()}
+              style={({ pressed }) => [pressed && styles.pressed, !session && styles.disabled]}
+            >
+              <Card tone={recorderState.isRecording ? 'orange' : 'lime'} style={styles.recorder}>
+                <View style={styles.mic}><Text style={styles.micEmoji}>{recorderState.isRecording ? '⏹️' : '🎙️'}</Text></View>
+                <View style={styles.recorderCopy}>
+                  <Text style={styles.recorderTitle}>{recorderState.isRecording ? `Sun raha hoon… ${seconds}s` : 'Tap karke bolo'}</Text>
+                  <Text style={styles.recorderText}>{recorderState.isRecording ? 'Tap dobara karo aur AI ko bhejo.' : '“Hotel 12000, sab ke liye.”'}</Text>
+                </View>
+                <View style={styles.wave}><Text style={styles.waveText}>{recorderState.isRecording ? '▇▃▆▂▅' : '▂▅▇▃▆'}</Text></View>
+              </Card>
+            </Pressable>
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+          </>
+        ) : (
+          <Card tone="raised" style={styles.manualCard}>
+            <Text style={styles.manualTitle}>AI na ho toh yahan se likho ⌨️</Text>
+            <Text style={styles.manualSubtitle}>Mic na chale ya AI quota khatam ho, seedha entry add karo.</Text>
+            <Field label="Kahan kharcha hua?" value={manualTitle} onChangeText={setManualTitle} placeholder="e.g. Dinner scene" editable={!manualSaving} />
+            <Field
+              label="Amount (PKR)"
+              value={manualAmount}
+              onChangeText={(value) => setManualAmount(value.replace(/\D/g, ''))}
+              keyboardType="number-pad"
+              placeholder="e.g. 8200"
+              editable={!manualSaving}
+            />
+            <Text style={styles.inputLabel}>Category</Text>
+            <View style={styles.chips}>
+              {manualCategories.map((item) => (
+                <Pressable key={item} disabled={manualSaving} onPress={() => setManualCategory(item)} style={[styles.chip, manualCategory === item && styles.chipActive]}>
+                  <Text style={[styles.chipText, manualCategory === item && styles.chipTextActive]}>{item}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.inputLabel}>Paid by</Text>
+            <View style={styles.chips}>
+              {members.map((member) => (
+                <Pressable key={member.id} disabled={manualSaving} onPress={() => setManualPaidBy(member.id)} style={[styles.chip, selectedPaidBy === member.id && styles.chipActive]}>
+                  <Text style={[styles.chipText, selectedPaidBy === member.id && styles.chipTextActive]}>{member.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {manualError ? <Text style={styles.error}>{manualError}</Text> : null}
+            {manualSuccess ? <Text style={styles.success}>{manualSuccess}</Text> : null}
+            <PrimaryButton label={manualSaving ? 'Save ho raha hai…' : 'Expense add karo'} disabled={manualSaving || !session} onPress={() => void submitManual()} />
+          </Card>
+        )}
 
         <SectionTitle>Recent transcripts</SectionTitle>
         <View style={styles.logs}>
@@ -214,6 +316,21 @@ const styles = StyleSheet.create({
   heading: { gap: spacing.sm, marginTop: spacing.sm },
   title: { color: colors.white, fontSize: 36, fontWeight: '900', letterSpacing: -1 },
   subtitle: { color: colors.muted, fontSize: 14, lineHeight: 21 },
+  modeSwitch: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: radii.pill, padding: 3, gap: 3, marginTop: spacing.sm },
+  modeButton: { flex: 1, minHeight: 40, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center' },
+  modeActive: { backgroundColor: colors.cardElevated },
+  modeText: { color: colors.muted, fontSize: 13, fontWeight: '800' },
+  modeTextActive: { color: colors.white },
+  manualCard: { gap: spacing.sm, borderWidth: 1, borderColor: colors.line },
+  manualTitle: { color: colors.white, fontSize: 18, fontWeight: '900' },
+  manualSubtitle: { color: colors.muted, fontSize: 12, lineHeight: 18, marginBottom: spacing.xs },
+  inputLabel: { color: colors.white, fontSize: 12, fontWeight: '800', marginTop: spacing.xs },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  chip: { paddingHorizontal: spacing.sm, paddingVertical: 8, borderRadius: radii.pill, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
+  chipActive: { backgroundColor: colors.lime, borderColor: colors.lime },
+  chipText: { color: colors.muted, fontSize: 11, fontWeight: '800' },
+  chipTextActive: { color: colors.background },
+  success: { color: colors.success, fontSize: 13, lineHeight: 19, fontWeight: '700' },
   recorder: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm },
   mic: { width: 50, height: 50, borderRadius: 25, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' },
   micEmoji: { fontSize: 23 },

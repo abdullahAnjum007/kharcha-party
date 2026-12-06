@@ -1,4 +1,5 @@
 import { PropsWithChildren, createContext, useContext, useMemo, useState } from 'react';
+import type { ApiMember } from '@/services/api';
 
 export type SetupMode = 'create' | 'join';
 export type DemoRole = 'leader' | 'traveller';
@@ -15,6 +16,7 @@ type AppState = {
   setInviteCode: (value: string) => void;
   members: string[];
   memberCodes: string[];
+  apiMembers: ApiMember[];
   setMemberCount: (count: number) => void;
   updateMember: (index: number, name: string) => void;
   leader: string;
@@ -30,7 +32,7 @@ type AppState = {
     token: string;
     group: { id: string; name: string; code: string };
     member: { id: string; name: string };
-    members?: { name: string; inviteCode?: string }[];
+    members?: ApiMember[];
   }) => void;
 };
 
@@ -44,6 +46,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [inviteCode, setInviteCode] = useState('0427');
   const [members, setMembers] = useState(defaultNames.slice(0, 4));
   const [memberCodes, setMemberCodes] = useState(['1842', '0427', '6391', '7754']);
+  const [apiMembers, setApiMembers] = useState<ApiMember[]>([]);
   const [leader, setLeader] = useState('Ali');
   const [individualBudget, setIndividualBudget] = useState('25000');
   const [budgetDecided, setBudgetDecided] = useState<boolean | null>(true);
@@ -71,6 +74,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (serverMembers?.length) {
       setMembers(serverMembers.map((item) => item.name));
       setMemberCodes(serverMembers.map((item) => item.inviteCode ?? '••••'));
+      setApiMembers(serverMembers);
     }
   };
 
@@ -86,6 +90,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       setInviteCode,
       members,
       memberCodes,
+      apiMembers,
       setMemberCount,
       updateMember,
       leader,
@@ -99,7 +104,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       session,
       connectBackend,
     }),
-    [setupMode, groupName, groupCode, inviteCode, members, memberCodes, leader, individualBudget, budgetDecided, demoRole, session],
+    [setupMode, groupName, groupCode, inviteCode, members, memberCodes, apiMembers, leader, individualBudget, budgetDecided, demoRole, session],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

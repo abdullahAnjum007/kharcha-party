@@ -1,15 +1,47 @@
-import { router } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, Eyebrow, Field, PrimaryButton, Screen, Title } from '@/components/ui';
 import { formatRupees } from '@/data/mockData';
 import { useAppState } from '@/state/AppContext';
+import { getDashboard, lockBudget, proposeBudget } from '@/services/api';
 import { colors, radii, spacing } from '@/theme';
 
 export default function BudgetScreen() {
-  const { budgetDecided, setBudgetDecided, individualBudget, setIndividualBudget, members, leader, demoRole } = useAppState();
+  const { budgetDecided, setBudgetDecided, individualBudget, setIndividualBudget, apiMembers, session } = useAppState();
+  const [leaderId, setLeaderId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
   const amount = Number(individualBudget.replace(/\D/g, '')) || 0;
-  const groupBudget = amount * members.length;
-  const isLeader = demoRole === 'leader';
+  const memberCount = apiMembers.length || 1;
+  const groupBudget = amount * memberCount;
+  const isLeader = Boolean(leaderId && leaderId === session?.memberId);
+  const leaderName = apiMembers.find((member) => member.id === leaderId)?.name ?? '';
+
+  useFocusEffect(useCallback(() => {
+    if (!session) return;
+    void getDashboard({ groupId: session.groupId, token: session.token })
+      .then((response) => setLeaderId(response.data.group.leaderId))
+      .catch(() => undefined);
+  }, [session]));
+
+  const submit = async () => {
+    if (!session || amount <= 0) return;
+    setSaving(true);
+    setError('');
+    try {
+      await proposeBudget({ groupId: session.groupId, token: session.token, mode: budgetDecided ? 'DECIDED' : 'FLEXIBLE', individualBudget: amount });
+      if (isLeader) {
+        await lockBudget({ groupId: session.groupId, token: session.token });
+      }
+      router.replace('/home');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Budget save nahi ho saka.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Screen>
@@ -43,15 +75,22 @@ export default function BudgetScreen() {
           <Card tone="raised" style={styles.previewCard}>
             <View>
               <Text style={styles.previewLabel}>Total group budget</Text>
-              <Text style={styles.previewMeta}>{members.length} log × {formatRupees(amount)}</Text>
+              <Text style={styles.previewMeta}>{memberCount} log × {formatRupees(amount)}</Text>
             </View>
             <Text style={styles.previewAmount}>{formatRupees(groupBudget)}</Text>
           </Card>
           <View style={styles.statusRow}>
             <View style={styles.statusDot} />
-            <Text style={styles.statusText}>{isLeader ? 'Aap leader ho — final call aap ki.' : `${leader} ki approval ka intezar.`}</Text>
+            <Text style={styles.statusText}>
+              {isLeader ? 'Aap leader ho — final call aap ki.' : leaderId ? `${leaderName} ki approval ka intezar.` : 'Abhi leader elect nahi hua — sab members ka vote complete hone ka wait hai.'}
+            </Text>
           </View>
-          <PrimaryButton label={isLeader ? 'Budget lock karo  🔒' : 'Leader ko bhejo  ✈️'} disabled={amount <= 0} onPress={() => router.replace('/home')} />
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <PrimaryButton
+            label={saving ? 'Save ho raha hai…' : isLeader ? 'Budget lock karo  🔒' : 'Leader ko bhejo  ✈️'}
+            disabled={amount <= 0 || saving}
+            onPress={() => void submit()}
+          />
         </View>
       ) : null}
     </Screen>
@@ -79,4 +118,5 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: 4 },
   statusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.orange },
   statusText: { color: colors.muted, flex: 1, fontSize: 12, lineHeight: 18 },
+  error: { color: colors.danger, fontSize: 13, lineHeight: 19 },
 });

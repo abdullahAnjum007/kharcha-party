@@ -1,17 +1,33 @@
+import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, Eyebrow, PrimaryButton, Screen, Title } from '@/components/ui';
 import { useAppState } from '@/state/AppContext';
+import { castVote } from '@/services/api';
 import { colors, radii, spacing } from '@/theme';
 
 const avatarColors = [colors.orange, colors.purple, colors.lime, '#65C8D0', '#F39BC8', '#F4C85A'];
 
 export default function VoteScreen() {
-  const { members, leader, setLeader, setDemoRole } = useAppState();
+  const { apiMembers, session } = useAppState();
+  const [candidateId, setCandidateId] = useState<string | null>(session?.memberId ?? null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
-  const submitVote = () => {
-    setDemoRole(leader === 'You' ? 'leader' : 'traveller');
-    router.push('/budget');
+  const candidateName = apiMembers.find((member) => member.id === candidateId)?.name ?? '';
+
+  const submitVote = async () => {
+    if (!session || !candidateId) return;
+    setSaving(true);
+    setError('');
+    try {
+      await castVote({ groupId: session.groupId, token: session.token, candidateId });
+      router.push('/budget');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Vote submit nahi ho saka.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -24,17 +40,18 @@ export default function VoteScreen() {
       </View>
 
       <View style={styles.list}>
-        {members.map((member, index) => {
-          const selected = leader === member;
+        {apiMembers.map((member, index) => {
+          const selected = candidateId === member.id;
+          const isSelf = member.id === session?.memberId;
           return (
-            <Pressable key={`${member}-${index}`} onPress={() => setLeader(member)}>
+            <Pressable key={member.id} onPress={() => setCandidateId(member.id)}>
               <Card style={[styles.memberRow, selected && styles.memberSelected]} tone={selected ? 'raised' : 'default'}>
                 <View style={[styles.avatar, { backgroundColor: avatarColors[index % avatarColors.length] }]}>
-                  <Text style={styles.avatarText}>{member.charAt(0).toUpperCase()}</Text>
+                  <Text style={styles.avatarText}>{member.name.charAt(0).toUpperCase()}</Text>
                 </View>
                 <View style={styles.memberCopy}>
-                  <Text style={styles.memberName}>{member}</Text>
-                  <Text style={styles.memberHint}>{member === 'You' ? 'Aap — khud pe bharosa?' : selected ? 'Solid choice 👀' : 'Leader candidate'}</Text>
+                  <Text style={styles.memberName}>{isSelf ? 'You' : member.name}</Text>
+                  <Text style={styles.memberHint}>{isSelf ? 'Aap — khud pe bharosa?' : selected ? 'Solid choice 👀' : 'Leader candidate'}</Text>
                 </View>
                 <View style={[styles.radio, selected && styles.radioSelected]}>{selected ? <View style={styles.radioDot} /> : null}</View>
               </Card>
@@ -47,7 +64,12 @@ export default function VoteScreen() {
         <Text style={styles.tieText}>🤝 Tie hua to revote. Dosti bachani hai boss.</Text>
       </Card>
 
-      <PrimaryButton label={`${leader} ko vote do  →`} onPress={submitVote} />
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <PrimaryButton
+        label={saving ? 'Vote ja raha hai…' : `${candidateName || 'Candidate'} ko vote do  →`}
+        disabled={saving || !candidateId}
+        onPress={() => void submitVote()}
+      />
     </Screen>
   );
 }
@@ -69,4 +91,5 @@ const styles = StyleSheet.create({
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.lime },
   tieCard: { padding: spacing.md, borderRadius: radii.medium },
   tieText: { color: colors.background, fontSize: 13, lineHeight: 19, fontWeight: '800' },
+  error: { color: colors.danger, fontSize: 13, lineHeight: 19 },
 });

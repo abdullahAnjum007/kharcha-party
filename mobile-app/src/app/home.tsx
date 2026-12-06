@@ -2,26 +2,44 @@ import { useCallback, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BottomNav, Card, Eyebrow, PrimaryButton, ProgressBar, Screen, SectionTitle } from '@/components/ui';
-import { expenses, formatRupees } from '@/data/mockData';
+import { formatRupees } from '@/data/mockData';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
-import { listVoiceDrafts } from '@/services/api';
+import { getDashboard, listVoiceDrafts, type DashboardResponse } from '@/services/api';
+
+const categoryEmoji: Record<string, string> = {
+  Food: '🍕',
+  Transport: '⛽',
+  Hotel: '🏨',
+  Shopping: '🛍️',
+  Entertainment: '🎉',
+  Extra: '🎒',
+};
 
 export default function HomeScreen() {
-  const { groupName, groupCode, individualBudget, demoRole, setDemoRole, session } = useAppState();
+  const { groupName, groupCode, demoRole, setDemoRole, session } = useAppState();
   const [notice, setNotice] = useState('');
   const [pendingVoiceCount, setPendingVoiceCount] = useState(0);
+  const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const isLeader = demoRole === 'leader';
-  const spent = expenses.reduce((sum, expense) => sum + expense.amount, 0);
-  const totalBudget = (Number(individualBudget) || 25000) * 4;
-  const progress = Math.round((spent / totalBudget) * 100);
 
   useFocusEffect(useCallback(() => {
     if (!session) return;
     void listVoiceDrafts({ groupId: session.groupId, token: session.token })
       .then((response) => setPendingVoiceCount(response.data.voiceDrafts.filter((draft) => ['NEEDS_DETAILS', 'PENDING_REVIEW'].includes(draft.status)).length))
       .catch(() => setPendingVoiceCount(0));
+    void getDashboard({ groupId: session.groupId, token: session.token })
+      .then((response) => setDashboard(response.data))
+      .catch(() => setDashboard(null));
   }, [session]));
+
+  const spending = dashboard?.spending;
+  const spent = (spending?.approved ?? 0) + (spending?.pending ?? 0);
+  const totalBudget = spending?.groupBudget ?? 0;
+  const progress = spending?.progressPercent ?? 0;
+  const recentExpenses = dashboard?.recentExpenses.slice(0, 3) ?? [];
+  const payments = dashboard?.settlement.payments.slice(0, 2) ?? [];
+  const settlementSummary = dashboard?.settlement.summary ?? 'Abhi koi expense nahi hai.';
 
   return (
     <View style={styles.root}>
@@ -76,12 +94,12 @@ export default function HomeScreen() {
           <Card style={styles.miniCard}>
             <Text style={styles.miniEmoji}>🎯</Text>
             <Text style={styles.miniLabel}>Mera budget</Text>
-            <Text style={styles.miniAmount}>{formatRupees(Number(individualBudget) || 25000)}</Text>
+            <Text style={styles.miniAmount}>{formatRupees(dashboard?.group.budget.individualAmount ?? 0)}</Text>
           </Card>
           <Card style={styles.miniCard}>
             <Text style={styles.miniEmoji}>🔥</Text>
             <Text style={styles.miniLabel}>Mera kharcha</Text>
-            <Text style={styles.miniAmount}>{formatRupees(4500)}</Text>
+            <Text style={styles.miniAmount}>{formatRupees(spending?.currentMemberPaid ?? 0)}</Text>
           </Card>
         </View>
 
@@ -100,16 +118,20 @@ export default function HomeScreen() {
 
         <SectionTitle>Recent hungama</SectionTitle>
         <Card>
-          {expenses.slice(0, 3).map((expense, index) => (
-            <View key={expense.id} style={[styles.activityRow, index < 2 && styles.activityBorder]}>
-              <View style={styles.activityIcon}><Text>{expense.emoji}</Text></View>
-              <View style={styles.activityCopy}>
-                <Text style={styles.activityTitle}>{expense.category}</Text>
-                <Text style={styles.activityMeta}>{expense.paidBy} ne pay kiya</Text>
+          {recentExpenses.length ? (
+            recentExpenses.map((expense, index) => (
+              <View key={expense.id} style={[styles.activityRow, index < recentExpenses.length - 1 && styles.activityBorder]}>
+                <View style={styles.activityIcon}><Text>{categoryEmoji[expense.category] ?? '💸'}</Text></View>
+                <View style={styles.activityCopy}>
+                  <Text style={styles.activityTitle}>{expense.title}</Text>
+                  <Text style={styles.activityMeta}>{expense.paidBy?.name ?? 'Koi'} ne pay kiya</Text>
+                </View>
+                <Text style={styles.activityAmount}>{formatRupees(expense.amount)}</Text>
               </View>
-              <Text style={styles.activityAmount}>{formatRupees(expense.amount)}</Text>
-            </View>
-          ))}
+            ))
+          ) : (
+            <Text style={styles.emptyText}>Abhi koi kharcha nahi hua. Pehli entry add karo!</Text>
+          )}
         </Card>
 
         <Card tone="raised" style={styles.sheetAccess}>
@@ -122,9 +144,13 @@ export default function HomeScreen() {
 
         <SectionTitle>Settlement preview</SectionTitle>
         <Card tone="orange" style={styles.settlement}>
-          <Text style={styles.settlementTitle}>3 payments and sab chill ✌️</Text>
-          <View style={styles.settlementLine}><Text style={styles.settlementText}>You owe Ali</Text><Text style={styles.settlementAmount}>Rs. 1,250</Text></View>
-          <View style={styles.settlementLine}><Text style={styles.settlementText}>Sara owes Hamza</Text><Text style={styles.settlementAmount}>Rs. 800</Text></View>
+          <Text style={styles.settlementTitle}>{settlementSummary}</Text>
+          {payments.map((payment, index) => (
+            <View key={index} style={styles.settlementLine}>
+              <Text style={styles.settlementText}>{payment.fromName} owes {payment.toName}</Text>
+              <Text style={styles.settlementAmount}>{formatRupees(payment.amount)}</Text>
+            </View>
+          ))}
           <PrimaryButton label="Poora settlement dekho" variant="secondary" onPress={() => setNotice('Settlement abhi demo preview hai ✌️')} />
         </Card>
       </Screen>
@@ -174,6 +200,7 @@ const styles = StyleSheet.create({
   roundAction: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' },
   roundActionText: { color: colors.white, fontSize: 20, fontWeight: '900' },
   notice: { color: colors.lime, fontSize: 12, fontWeight: '800', textAlign: 'center' },
+  emptyText: { color: colors.muted, fontSize: 13, lineHeight: 19, paddingVertical: spacing.sm },
   activityRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm },
   activityBorder: { borderBottomWidth: 1, borderBottomColor: colors.line },
   activityIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: colors.cardElevated, alignItems: 'center', justifyContent: 'center' },

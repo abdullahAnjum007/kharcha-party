@@ -26,6 +26,45 @@ export type VoiceDraft = {
   updatedAt: string;
 };
 
+export type ApiExpense = {
+  id: string;
+  groupId: string;
+  title: string;
+  category: string;
+  amount: number;
+  paidBy: { id: string; name: string } | null;
+  createdBy: { id: string; name: string } | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  source: 'MANUAL' | 'VOICE';
+  createdAt: string;
+  updatedAt: string;
+  splits: { memberId: string; memberName: string; amount: number }[];
+};
+
+export type DashboardResponse = {
+  group: ApiGroup & {
+    leaderId: string | null;
+    status: string;
+    votingRound: number;
+    budget: { mode: string; status: string; individualAmount: number; groupAmount: number };
+  };
+  currentMember: { id: string; name: string; joined: boolean; joinedAt: string | null; role: string };
+  spending: {
+    approved: number;
+    pending: number;
+    groupBudget: number;
+    remaining: number;
+    progressPercent: number;
+    currentMemberPaid: number;
+  };
+  recentExpenses: ApiExpense[];
+  settlement: {
+    summary: string;
+    balances: { memberId: string; name: string; paid: number; share: number; balance: number }[];
+    payments: { fromMemberId: string; fromName: string; toMemberId: string; toName: string; amount: number }[];
+  };
+};
+
 type ErrorEnvelope = { error?: { message?: string } };
 type FetchResponse = Awaited<ReturnType<typeof fetch>>;
 
@@ -142,4 +181,70 @@ export async function reviewVoiceDraft(input: { groupId: string; draftId: string
     headers: { authorization: `Bearer ${input.token}` },
   });
   return decode<{ data: { voiceDraft: VoiceDraft } }>(response, `voice-${input.decision}`);
+}
+
+export async function castVote(input: { groupId: string; token: string; candidateId: string }) {
+  const response = await apiFetch('cast-vote', `${API_URL}/api/v1/groups/${input.groupId}/votes`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${input.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ candidateId: input.candidateId }),
+  });
+  return decode<{
+    data: {
+      outcome: 'PENDING' | 'ELECTED' | 'TIE';
+      round: number;
+      nextRound: number;
+      votesReceived: number;
+      eligibleVoters: number;
+      results: { candidateId: string; candidateName: string; votes: number }[];
+      leader: ApiMember | null;
+    };
+  }>(response, 'cast-vote');
+}
+
+export type ApiBudget = { mode: string; status: string; individualAmount: number; groupAmount: number };
+
+export async function proposeBudget(input: { groupId: string; token: string; mode: 'DECIDED' | 'FLEXIBLE'; individualBudget: number }) {
+  const response = await apiFetch('propose-budget', `${API_URL}/api/v1/groups/${input.groupId}/budget`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${input.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ mode: input.mode, individualBudget: input.individualBudget }),
+  });
+  return decode<{ data: { budget: ApiBudget } }>(response, 'propose-budget');
+}
+
+export async function lockBudget(input: { groupId: string; token: string }) {
+  const response = await apiFetch('lock-budget', `${API_URL}/api/v1/groups/${input.groupId}/budget/lock`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${input.token}` },
+  });
+  return decode<{ data: { budget: ApiBudget } }>(response, 'lock-budget');
+}
+
+export async function getDashboard(input: { groupId: string; token: string }) {
+  const response = await apiFetch('dashboard', `${API_URL}/api/v1/groups/${input.groupId}/dashboard`, {
+    headers: { authorization: `Bearer ${input.token}` },
+  });
+  return decode<{ data: DashboardResponse }>(response, 'dashboard');
+}
+
+export async function createExpense(input: {
+  groupId: string;
+  token: string;
+  title: string;
+  category: string;
+  amount: number;
+  paidByMemberId?: string;
+}) {
+  const response = await apiFetch('create-expense', `${API_URL}/api/v1/groups/${input.groupId}/expenses`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${input.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      title: input.title,
+      category: input.category,
+      amount: input.amount,
+      ...(input.paidByMemberId ? { paidByMemberId: input.paidByMemberId } : {}),
+    }),
+  });
+  return decode<{ data: { expense: ApiExpense } }>(response, 'create-expense');
 }
