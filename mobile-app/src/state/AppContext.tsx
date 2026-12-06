@@ -2,7 +2,6 @@ import { PropsWithChildren, createContext, useContext, useMemo, useState } from 
 import type { ApiMember } from '@/services/api';
 
 export type SetupMode = 'create' | 'join';
-export type DemoRole = 'leader' | 'traveller';
 export type BackendSession = { token: string; groupId: string; memberId: string; memberName: string };
 
 type AppState = {
@@ -18,14 +17,10 @@ type AppState = {
   apiMembers: ApiMember[];
   setMemberCount: (count: number) => void;
   updateMember: (index: number, name: string) => void;
-  leader: string;
-  setLeader: (name: string) => void;
   individualBudget: string;
   setIndividualBudget: (value: string) => void;
   budgetDecided: boolean | null;
   setBudgetDecided: (value: boolean) => void;
-  demoRole: DemoRole;
-  setDemoRole: (role: DemoRole) => void;
   session: BackendSession | null;
   connectBackend: (input: {
     token: string;
@@ -45,10 +40,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [inviteCode, setInviteCode] = useState('');
   const [members, setMembers] = useState(['', '', '', '']);
   const [apiMembers, setApiMembers] = useState<ApiMember[]>([]);
-  const [leader, setLeader] = useState('Ali');
   const [individualBudget, setIndividualBudget] = useState('25000');
   const [budgetDecided, setBudgetDecided] = useState<boolean | null>(true);
-  const [demoRole, setDemoRole] = useState<DemoRole>('leader');
   const [session, setSession] = useState<BackendSession | null>(null);
 
   const setMemberCount = (count: number) => {
@@ -84,18 +77,14 @@ export function AppProvider({ children }: PropsWithChildren) {
       apiMembers,
       setMemberCount,
       updateMember,
-      leader,
-      setLeader,
       individualBudget,
       setIndividualBudget,
       budgetDecided,
       setBudgetDecided,
-      demoRole,
-      setDemoRole,
       session,
       connectBackend,
     }),
-    [setupMode, groupName, groupCode, inviteCode, members, apiMembers, leader, individualBudget, budgetDecided, demoRole, session],
+    [setupMode, groupName, groupCode, inviteCode, members, apiMembers, individualBudget, budgetDecided, session],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
@@ -106,5 +95,3 @@ export function useAppState() {
   if (!context) throw new Error('useAppState must be used inside AppProvider');
   return context;
 }
-
-// Later: replace this local provider with backend persistence and real-time group sync.

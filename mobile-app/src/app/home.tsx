@@ -17,11 +17,11 @@ const categoryEmoji: Record<string, string> = {
 };
 
 export default function HomeScreen() {
-  const { groupName, groupCode, demoRole, setDemoRole, session } = useAppState();
+  const { groupName, groupCode, session } = useAppState();
   const [notice, setNotice] = useState('');
   const [pendingVoiceCount, setPendingVoiceCount] = useState(0);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
-  const isLeader = demoRole === 'leader';
+  const isLeader = Boolean(dashboard && session && dashboard.group.leaderId === session.memberId);
 
   useFocusEffect(useCallback(() => {
     if (!session) return;
@@ -57,12 +57,8 @@ export default function HomeScreen() {
             <Text style={styles.greeting}>Hey {isLeader ? 'leader' : 'traveller'} 👋</Text>
             <Text style={styles.greetingSub}>{isLeader ? 'Aaj kitna udaana hai?' : 'Kharchay dekho, tension nahi.'}</Text>
           </View>
-          <View style={styles.roleSwitch}>
-            {(['leader', 'traveller'] as const).map((role) => (
-              <Pressable key={role} onPress={() => setDemoRole(role)} style={[styles.roleButton, demoRole === role && styles.roleActive]}>
-                <Text style={[styles.roleText, demoRole === role && styles.roleTextActive]}>{role === 'leader' ? '👑' : '🎒'}</Text>
-              </Pressable>
-            ))}
+          <View style={styles.roleBadge}>
+            <Text style={styles.roleBadgeText}>{isLeader ? '👑' : '🎒'}</Text>
           </View>
         </View>
 
@@ -169,11 +165,8 @@ const styles = StyleSheet.create({
   greetingRow: { marginTop: spacing.lg, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   greeting: { color: colors.white, fontSize: 28, fontWeight: '900', letterSpacing: -0.7 },
   greetingSub: { color: colors.muted, fontSize: 13, marginTop: 4 },
-  roleSwitch: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: radii.pill, padding: 3 },
-  roleButton: { width: 36, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  roleActive: { backgroundColor: colors.cardElevated },
-  roleText: { fontSize: 14, opacity: 0.45 },
-  roleTextActive: { opacity: 1 },
+  roleBadge: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  roleBadgeText: { fontSize: 18 },
   haramiAlert: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md },
   haramiEmoji: { fontSize: 24 },
   haramiCopy: { flex: 1 },
