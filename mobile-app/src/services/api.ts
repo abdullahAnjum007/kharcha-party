@@ -221,6 +221,23 @@ export async function lockBudget(input: { groupId: string; token: string }) {
   return decode<{ data: { budget: ApiBudget } }>(response, 'lock-budget');
 }
 
+export async function listExpenses(input: { groupId: string; token: string; status?: 'PENDING' | 'APPROVED' | 'REJECTED' }) {
+  const query = input.status ? `?status=${input.status}` : '';
+  const response = await apiFetch('list-expenses', `${API_URL}/api/v1/groups/${input.groupId}/expenses${query}`, {
+    headers: { authorization: `Bearer ${input.token}` },
+  });
+  return decode<{ data: { expenses: ApiExpense[] } }>(response, 'list-expenses');
+}
+
+export async function setExpenseStatus(input: { groupId: string; token: string; expenseId: string; status: 'APPROVED' | 'REJECTED' }) {
+  const response = await apiFetch('set-expense-status', `${API_URL}/api/v1/groups/${input.groupId}/expenses/${input.expenseId}/status`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${input.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: input.status }),
+  });
+  return decode<{ data: { expense: ApiExpense } }>(response, 'set-expense-status');
+}
+
 export async function getDashboard(input: { groupId: string; token: string }) {
   const response = await apiFetch('dashboard', `${API_URL}/api/v1/groups/${input.groupId}/dashboard`, {
     headers: { authorization: `Bearer ${input.token}` },

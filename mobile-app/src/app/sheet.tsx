@@ -2,16 +2,37 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { BottomNav, Card, Eyebrow, Screen } from '@/components/ui';
-import { expenses, formatRupees } from '@/data/mockData';
+import { formatRupees } from '@/data/mockData';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
-import { getGroup, listVoiceDrafts, reviewVoiceDraft, updateVoiceDraft, type ApiMember, type VoiceDraft } from '@/services/api';
+import {
+  getDashboard,
+  getGroup,
+  listExpenses,
+  listVoiceDrafts,
+  reviewVoiceDraft,
+  setExpenseStatus,
+  updateVoiceDraft,
+  type ApiExpense,
+  type ApiMember,
+  type DashboardResponse,
+  type VoiceDraft,
+} from '@/services/api';
 
 const categories = ['Food', 'Transport', 'Hotel', 'Shopping', 'Entertainment', 'Extra'] as const;
+const categoryEmoji: Record<string, string> = {
+  Food: '🍕',
+  Transport: '⛽',
+  Hotel: '🏨',
+  Shopping: '🛍️',
+  Entertainment: '🎉',
+  Extra: '🎒',
+};
 
 export default function SheetScreen() {
-  const { demoRole, session } = useAppState();
-  const isLeader = demoRole === 'leader';
+  const { session } = useAppState();
+  const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
+  const [expenses, setExpenses] = useState<ApiExpense[]>([]);
   const [voiceDrafts, setVoiceDrafts] = useState<VoiceDraft[]>([]);
   const [members, setMembers] = useState<ApiMember[]>([]);
   const [editing, setEditing] = useState<VoiceDraft | null>(null);
@@ -21,22 +42,29 @@ export default function SheetScreen() {
   const [paidByMemberId, setPaidByMemberId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [approvingId, setApprovingId] = useState<string | null>(null);
 
-  const loadVoiceDrafts = useCallback(async () => {
+  const isLeader = Boolean(dashboard && session && dashboard.group.leaderId === session.memberId);
+
+  const loadAll = useCallback(async () => {
     if (!session) return;
     try {
-      const [draftResponse, groupResponse] = await Promise.all([
+      const [draftResponse, dashboardResponse, expenseResponse, groupResponse] = await Promise.all([
         listVoiceDrafts({ groupId: session.groupId, token: session.token }),
+        getDashboard({ groupId: session.groupId, token: session.token }),
+        listExpenses({ groupId: session.groupId, token: session.token }),
         getGroup({ groupId: session.groupId, token: session.token }),
       ]);
       setVoiceDrafts(draftResponse.data.voiceDrafts.filter((draft) => ['NEEDS_DETAILS', 'PENDING_REVIEW'].includes(draft.status)));
+      setDashboard(dashboardResponse.data);
+      setExpenses(expenseResponse.data.expenses);
       setMembers(groupResponse.data.members);
     } catch {
       setVoiceDrafts([]);
     }
   }, [session]);
 
-  useFocusEffect(useCallback(() => { void loadVoiceDrafts(); }, [loadVoiceDrafts]));
+  useFocusEffect(useCallback(() => { void loadAll(); }, [loadAll]));
 
   const openEditor = (draft: VoiceDraft) => {
     setEditing(draft);
@@ -64,13 +92,31 @@ export default function SheetScreen() {
         await reviewVoiceDraft({ groupId: session.groupId, draftId: updated.id, token: session.token, decision: 'accept' });
       }
       setEditing(null);
-      await loadVoiceDrafts();
+      await loadAll();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Entry save nahi ho saki.');
     } finally {
       setSaving(false);
     }
   };
+
+  const decideExpense = async (expenseId: string, status: 'APPROVED' | 'REJECTED') => {
+    if (!session) return;
+    setApprovingId(expenseId);
+    try {
+      await setExpenseStatus({ groupId: session.groupId, token: session.token, expenseId, status });
+      await loadAll();
+    } catch {
+      // surfaced via the row staying in PENDING; nothing else to do here
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const pendingExpenses = expenses.filter((expense) => expense.status === 'PENDING');
+  const spending = dashboard?.spending;
+  const totalDamage = (spending?.approved ?? 0) + (spending?.pending ?? 0);
+  const settlement = dashboard?.settlement;
 
   return (
     <View style={styles.root}>
@@ -85,7 +131,7 @@ export default function SheetScreen() {
           <Text style={styles.modeEmoji}>{isLeader ? '✏️' : '👀'}</Text>
           <View style={styles.modeCopy}>
             <Text style={styles.modeTitle}>{isLeader ? 'Edit mode on hai' : 'Read-only mode'}</Text>
-            <Text style={styles.modeText}>{isLeader ? 'Leader rows aur categories edit kar sakta hai.' : 'Aap sab dekh sakte ho. Changes leader karega.'}</Text>
+            <Text style={styles.modeText}>{isLeader ? 'Aap pending requests approve/reject kar sakte ho.' : 'Aap sab dekh sakte ho. Leader approve karega.'}</Text>
           </View>
         </Card>
 
@@ -107,6 +153,36 @@ export default function SheetScreen() {
           </View>
         ) : null}
 
+        {isLeader && pendingExpenses.length ? (
+          <View style={styles.voiceSection}>
+            <Text style={styles.voiceHeading}>⏳ Approval ka wait kar rahe hain</Text>
+            {pendingExpenses.map((expense) => (
+              <Card key={expense.id} tone="raised" style={styles.pendingCard}>
+                <View style={styles.pendingCopy}>
+                  <Text style={styles.pendingTitle}>{expense.title}</Text>
+                  <Text style={styles.pendingMeta}>{expense.createdBy?.name ?? 'Kisi'} ne bheja · {expense.category} · {formatRupees(expense.amount)}</Text>
+                </View>
+                <View style={styles.pendingActions}>
+                  <Pressable
+                    disabled={approvingId === expense.id}
+                    onPress={() => void decideExpense(expense.id, 'REJECTED')}
+                    style={[styles.pendingButton, styles.rejectButton]}
+                  >
+                    <Text style={styles.rejectText}>✕</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={approvingId === expense.id}
+                    onPress={() => void decideExpense(expense.id, 'APPROVED')}
+                    style={[styles.pendingButton, styles.approveButton]}
+                  >
+                    {approvingId === expense.id ? <ActivityIndicator size="small" color={colors.background} /> : <Text style={styles.approveText}>✓</Text>}
+                  </Pressable>
+                </View>
+              </Card>
+            ))}
+          </View>
+        ) : null}
+
         <View style={styles.tableHeader}>
           <Text style={[styles.headerText, styles.personColumn]}>PERSON</Text>
           <Text style={[styles.headerText, styles.categoryColumn]}>CATEGORY</Text>
@@ -114,34 +190,45 @@ export default function SheetScreen() {
         </View>
 
         <Card style={styles.tableCard}>
-          {expenses.map((expense, index) => (
-            <View key={expense.id} style={[styles.row, index < expenses.length - 1 && styles.rowBorder]}>
-              <View style={styles.personColumn}>
-                <View style={styles.personLine}>
-                  <View style={styles.emojiBox}><Text>{expense.emoji}</Text></View>
-                  <View style={styles.personCopy}>
-                    <Text style={styles.person}>{expense.person}</Text>
-                    <Text style={styles.paidBy}>Paid by {expense.paidBy}</Text>
+          {expenses.length ? (
+            expenses.map((expense, index) => (
+              <View key={expense.id} style={[styles.row, index < expenses.length - 1 && styles.rowBorder]}>
+                <View style={styles.personColumn}>
+                  <View style={styles.personLine}>
+                    <View style={styles.emojiBox}><Text>{categoryEmoji[expense.category] ?? '💸'}</Text></View>
+                    <View style={styles.personCopy}>
+                      <Text style={styles.person}>{expense.title}</Text>
+                      <Text style={styles.paidBy}>
+                        Paid by {expense.paidBy?.name ?? 'Koi'}{expense.status !== 'APPROVED' ? ` · ${expense.status === 'PENDING' ? 'Pending' : 'Rejected'}` : ''}
+                      </Text>
+                    </View>
                   </View>
                 </View>
+                <View style={styles.categoryColumn}><Text style={styles.category}>{expense.category}</Text></View>
+                <View style={styles.amountColumn}><Text style={styles.amount}>{formatRupees(expense.amount)}</Text></View>
               </View>
-              <View style={styles.categoryColumn}><Text style={styles.category}>{expense.category}</Text></View>
-              <View style={styles.amountColumn}><Text style={styles.amount}>{formatRupees(expense.amount)}</Text></View>
-            </View>
-          ))}
+            ))
+          ) : (
+            <Text style={styles.emptyText}>Abhi tak koi entry nahi hui.</Text>
+          )}
         </Card>
 
         <Card tone="raised" style={styles.totalCard}>
-          <View><Text style={styles.totalLabel}>TOTAL DAMAGE</Text><Text style={styles.totalMeta}>4 entries</Text></View>
-          <Text style={styles.totalAmount}>{formatRupees(27450)}</Text>
+          <View><Text style={styles.totalLabel}>TOTAL DAMAGE</Text><Text style={styles.totalMeta}>{expenses.length} entries</Text></View>
+          <Text style={styles.totalAmount}>{formatRupees(totalDamage)}</Text>
         </Card>
 
         <Card tone="orange" style={styles.settlementCard}>
-          <Text style={styles.settlementTitle}>3 payments and sab chill ✌️</Text>
+          <Text style={styles.settlementTitle}>{settlement?.summary ?? 'Abhi koi expense nahi hai.'}</Text>
           <Text style={styles.settlementHint}>Minimum transfers, maximum dosti.</Text>
-          <View style={styles.payment}><Text style={styles.paymentText}>You owe Ali</Text><Text style={styles.paymentAmount}>Rs. 1,250</Text></View>
-          <View style={styles.payment}><Text style={styles.paymentText}>Sara owes Hamza</Text><Text style={styles.paymentAmount}>Rs. 800</Text></View>
-          <View style={styles.payment}><Text style={styles.paymentText}>Ali owes Sara</Text><Text style={styles.paymentAmount}>Rs. 500</Text></View>
+          {settlement?.payments.length ? (
+            settlement.payments.map((payment, index) => (
+              <View key={index} style={styles.payment}>
+                <Text style={styles.paymentText}>{payment.fromName} owes {payment.toName}</Text>
+                <Text style={styles.paymentAmount}>{formatRupees(payment.amount)}</Text>
+              </View>
+            ))
+          ) : null}
         </Card>
       </Screen>
       <BottomNav />
@@ -205,12 +292,23 @@ const styles = StyleSheet.create({
   voiceDraftTranscript: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 4 },
   voiceMissing: { color: colors.orange, fontSize: 10, fontWeight: '800', marginTop: 6 },
   voiceEdit: { color: colors.lime, fontSize: 12, fontWeight: '900' },
+  pendingCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderWidth: 1, borderColor: colors.orange },
+  pendingCopy: { flex: 1 },
+  pendingTitle: { color: colors.white, fontSize: 15, fontWeight: '900' },
+  pendingMeta: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 4 },
+  pendingActions: { flexDirection: 'row', gap: spacing.xs },
+  pendingButton: { width: 40, height: 40, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center' },
+  rejectButton: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.danger },
+  approveButton: { backgroundColor: colors.lime },
+  rejectText: { color: colors.danger, fontSize: 16, fontWeight: '900' },
+  approveText: { color: colors.background, fontSize: 16, fontWeight: '900' },
   tableHeader: { flexDirection: 'row', paddingHorizontal: spacing.sm, marginTop: spacing.sm },
   headerText: { color: colors.muted, fontSize: 9, letterSpacing: 0.7, fontWeight: '900' },
   personColumn: { flex: 1.35 },
   categoryColumn: { flex: 0.85, justifyContent: 'center' },
   amountColumn: { flex: 0.85, justifyContent: 'center', alignItems: 'flex-end' },
   tableCard: { paddingVertical: 4, paddingHorizontal: spacing.md },
+  emptyText: { color: colors.muted, fontSize: 13, lineHeight: 19, paddingVertical: spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 76 },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: colors.line },
   personLine: { flexDirection: 'row', alignItems: 'center' },
