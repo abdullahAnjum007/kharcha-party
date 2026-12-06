@@ -52,7 +52,7 @@ export default function SetupScreen() {
         <Field label="Group / trip name" value={groupName} onChangeText={setGroupName} placeholder="e.g. Hunza Scene 2026" autoCapitalize="words" />
       ) : (
         <View style={styles.joinFields}>
-          <Field label="Group ID / code" value={groupCode} onChangeText={(value) => setGroupCode(value.toUpperCase())} placeholder="e.g. KHP-ABC123" autoCapitalize="characters" maxLength={16} />
+          <Field label="Group ID / code" value={groupCode} onChangeText={(value) => setGroupCode(value.toUpperCase())} placeholder="e.g. 7F2K" autoCapitalize="characters" maxLength={8} />
           <Field label="Aap ka personal 4-digit code" value={inviteCode} onChangeText={(value) => setInviteCode(value.replace(/\D/g, '').slice(0, 4))} placeholder="e.g. 0427" keyboardType="number-pad" maxLength={4} secureTextEntry />
         </View>
       )}
