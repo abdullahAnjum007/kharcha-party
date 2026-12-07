@@ -5,13 +5,13 @@ import { BottomNav, Card, Eyebrow, Screen } from '@/components/ui';
 import { expenses, formatRupees } from '@/data/mockData';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
-import { getGroup, listVoiceDrafts, reviewVoiceDraft, updateVoiceDraft, type ApiMember, type VoiceDraft } from '@/services/api';
+import { getDashboard, getGroup, listVoiceDrafts, reviewVoiceDraft, updateVoiceDraft, type ApiMember, type VoiceDraft } from '@/services/api';
 
 const categories = ['Food', 'Transport', 'Hotel', 'Shopping', 'Entertainment', 'Extra'] as const;
 
 export default function SheetScreen() {
-  const { demoRole, session } = useAppState();
-  const isLeader = demoRole === 'leader';
+  const { session } = useAppState();
+  const [isLeader, setIsLeader] = useState(false);
   const [voiceDrafts, setVoiceDrafts] = useState<VoiceDraft[]>([]);
   const [members, setMembers] = useState<ApiMember[]>([]);
   const [editing, setEditing] = useState<VoiceDraft | null>(null);
@@ -25,12 +25,14 @@ export default function SheetScreen() {
   const loadVoiceDrafts = useCallback(async () => {
     if (!session) return;
     try {
-      const [draftResponse, groupResponse] = await Promise.all([
+      const [draftResponse, groupResponse, dashboardResponse] = await Promise.all([
         listVoiceDrafts({ groupId: session.groupId, token: session.token }),
         getGroup({ groupId: session.groupId, token: session.token }),
+        getDashboard({ groupId: session.groupId, token: session.token }),
       ]);
       setVoiceDrafts(draftResponse.data.voiceDrafts.filter((draft) => ['NEEDS_DETAILS', 'PENDING_REVIEW'].includes(draft.status)));
       setMembers(groupResponse.data.members);
+      setIsLeader(dashboardResponse.data.currentMember.role === 'LEADER');
     } catch {
       setVoiceDrafts([]);
     }

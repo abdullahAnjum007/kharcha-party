@@ -2,7 +2,6 @@ import { PropsWithChildren, createContext, useContext, useMemo, useState } from 
 import type { ApiMember } from '@/services/api';
 
 export type SetupMode = 'create' | 'join';
-export type DemoRole = 'leader' | 'traveller';
 export type BackendSession = { token: string; groupId: string; memberId: string; memberName: string };
 
 type AppState = {
@@ -25,8 +24,6 @@ type AppState = {
   setIndividualBudget: (value: string) => void;
   budgetDecided: boolean | null;
   setBudgetDecided: (value: boolean) => void;
-  demoRole: DemoRole;
-  setDemoRole: (role: DemoRole) => void;
   session: BackendSession | null;
   connectBackend: (input: {
     token: string;
@@ -50,7 +47,6 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [leader, setLeader] = useState('Ali');
   const [individualBudget, setIndividualBudget] = useState('25000');
   const [budgetDecided, setBudgetDecided] = useState<boolean | null>(true);
-  const [demoRole, setDemoRole] = useState<DemoRole>('leader');
   const [session, setSession] = useState<BackendSession | null>(null);
 
   const setMemberCount = (count: number) => {
@@ -99,12 +95,10 @@ export function AppProvider({ children }: PropsWithChildren) {
       setIndividualBudget,
       budgetDecided,
       setBudgetDecided,
-      demoRole,
-      setDemoRole,
       session,
       connectBackend,
     }),
-    [setupMode, groupName, groupCode, inviteCode, members, memberCodes, apiMembers, leader, individualBudget, budgetDecided, demoRole, session],
+    [setupMode, groupName, groupCode, inviteCode, members, memberCodes, apiMembers, leader, individualBudget, budgetDecided, session],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

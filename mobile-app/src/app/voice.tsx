@@ -9,7 +9,7 @@ import {
 } from 'expo-audio';
 import { BottomNav, Card, Eyebrow, Field, PrimaryButton, Screen, SectionTitle } from '@/components/ui';
 import { voiceLogs as demoVoiceLogs } from '@/data/mockData';
-import { createExpense, getGroup, listVoiceDrafts, reviewVoiceDraft, uploadVoiceDraft, type ApiMember, type VoiceDraft } from '@/services/api';
+import { createExpense, getDashboard, getGroup, listVoiceDrafts, reviewVoiceDraft, uploadVoiceDraft, type ApiMember, type VoiceDraft } from '@/services/api';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
 
@@ -31,6 +31,7 @@ export default function VoiceScreen() {
 
   const [mode, setMode] = useState<EntryMode>('voice');
   const [members, setMembers] = useState<ApiMember[]>([]);
+  const [isLeader, setIsLeader] = useState(false);
   const [manualTitle, setManualTitle] = useState('');
   const [manualAmount, setManualAmount] = useState('');
   const [manualCategory, setManualCategory] = useState<string | null>(null);
@@ -52,9 +53,12 @@ export default function VoiceScreen() {
     void getGroup({ groupId: session.groupId, token: session.token })
       .then((response) => setMembers(response.data.members))
       .catch(() => undefined);
+    void getDashboard({ groupId: session.groupId, token: session.token })
+      .then((response) => setIsLeader(response.data.currentMember.role === 'LEADER'))
+      .catch(() => undefined);
   }, [session]);
 
-  const selectedPaidBy = manualPaidBy ?? session?.memberId ?? null;
+  const selectedPaidBy = isLeader ? (manualPaidBy ?? session?.memberId ?? null) : (session?.memberId ?? null);
 
   const submitManual = async () => {
     if (!session) return;
@@ -86,7 +90,7 @@ export default function VoiceScreen() {
       setManualTitle('');
       setManualAmount('');
       setManualCategory(null);
-      setManualSuccess('Entry add ho gayi ✅ Home par dekho.');
+      setManualSuccess(isLeader ? 'Entry add ho gayi ✅ Home par dekho.' : 'Request bhej di ✈️ Leader approve karega.');
     } catch (reason) {
       setManualError(reason instanceof Error ? reason.message : 'Entry save nahi ho saki.');
     } finally {
@@ -219,16 +223,24 @@ export default function VoiceScreen() {
               ))}
             </View>
             <Text style={styles.inputLabel}>Paid by</Text>
-            <View style={styles.chips}>
-              {members.map((member) => (
-                <Pressable key={member.id} disabled={manualSaving} onPress={() => setManualPaidBy(member.id)} style={[styles.chip, selectedPaidBy === member.id && styles.chipActive]}>
-                  <Text style={[styles.chipText, selectedPaidBy === member.id && styles.chipTextActive]}>{member.name}</Text>
-                </Pressable>
-              ))}
-            </View>
+            {isLeader ? (
+              <View style={styles.chips}>
+                {members.map((member) => (
+                  <Pressable key={member.id} disabled={manualSaving} onPress={() => setManualPaidBy(member.id)} style={[styles.chip, selectedPaidBy === member.id && styles.chipActive]}>
+                    <Text style={[styles.chipText, selectedPaidBy === member.id && styles.chipTextActive]}>{member.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : (
+              <Text style={styles.manualSubtitle}>Aap sirf apna paid kharcha request kar sakte ho — leader approve karega.</Text>
+            )}
             {manualError ? <Text style={styles.error}>{manualError}</Text> : null}
             {manualSuccess ? <Text style={styles.success}>{manualSuccess}</Text> : null}
-            <PrimaryButton label={manualSaving ? 'Save ho raha hai…' : 'Expense add karo'} disabled={manualSaving || !session} onPress={() => void submitManual()} />
+            <PrimaryButton
+              label={manualSaving ? 'Save ho raha hai…' : isLeader ? 'Expense add karo' : 'Request bhejo  ✈️'}
+              disabled={manualSaving || !session}
+              onPress={() => void submitManual()}
+            />
           </Card>
         )}
 
