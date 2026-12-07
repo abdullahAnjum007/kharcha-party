@@ -172,7 +172,15 @@ export async function getGroup(input: { groupId: string; token: string }) {
   const response = await apiFetch('group-details', `${API_URL}/api/v1/groups/${input.groupId}`, {
     headers: { authorization: `Bearer ${input.token}` },
   });
-  return decode<{ data: { group: ApiGroup & { leaderId: string | null }; members: ApiMember[] } }>(response, 'group-details');
+  return decode<{
+    data: {
+      group: ApiGroup & {
+        leaderId: string | null;
+        budget: { mode: string; status: 'UNSET' | 'PROPOSED' | 'LOCKED'; individualAmount: number; groupAmount: number };
+      };
+      members: ApiMember[];
+    };
+  }>(response, 'group-details');
 }
 
 export async function reviewVoiceDraft(input: { groupId: string; draftId: string; token: string; decision: 'accept' | 'deny' }) {

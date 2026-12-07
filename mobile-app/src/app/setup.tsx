@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Card, Eyebrow, Field, PrimaryButton, Screen, Title } from '@/components/ui';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
-import { joinGroup } from '@/services/api';
+import { getGroup, joinGroup } from '@/services/api';
 
 export default function SetupScreen() {
   const { setupMode, setSetupMode, groupName, setGroupName, groupCode, setGroupCode, inviteCode, setInviteCode, connectBackend } = useAppState();
@@ -22,8 +22,16 @@ export default function SetupScreen() {
     setError('');
     try {
       const response = await joinGroup({ groupCode: groupCode.trim(), inviteCode });
-      connectBackend(response.data);
-      router.replace('/home');
+      const details = await getGroup({ groupId: response.data.group.id, token: response.data.token });
+      connectBackend({ ...response.data, members: details.data.members });
+
+      if (!details.data.group.leaderId) {
+        router.replace('/vote');
+      } else if (details.data.group.budget.status !== 'LOCKED') {
+        router.replace('/budget');
+      } else {
+        router.replace('/home');
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Join nahi ho saka.');
     } finally {
