@@ -90,6 +90,12 @@ export async function registerGroupRoutes(app: FastifyInstance, services: Servic
     return { data: { budget: services.groups.lockBudget(groupId, request.user.memberId) } };
   });
 
+  app.post('/api/v1/groups/:groupId/leader/random', { preHandler: app.authenticate }, async (request) => {
+    const { groupId } = groupParamsSchema.parse(request.params);
+    assertTokenGroup(request, groupId);
+    return { data: { leader: services.groups.assignRandomLeader(groupId, request.user.memberId) } };
+  });
+
   app.put('/api/v1/groups/:groupId/budget/suggestion', { preHandler: app.authenticate }, async (request) => {
     const { groupId } = groupParamsSchema.parse(request.params);
     assertTokenGroup(request, groupId);

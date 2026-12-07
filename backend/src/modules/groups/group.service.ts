@@ -204,6 +204,22 @@ export class GroupService {
     return { outcome, round: group.voting_round, nextRound, votesReceived: totalVotes, eligibleVoters, results, leader };
   }
 
+  assignRandomLeader(groupId: string, memberId: string) {
+    const group = this.requireGroup(groupId);
+    this.requireMemberInGroup(groupId, memberId);
+    if (group.leader_id) throw conflict('Leader already elect ho chuka hai.');
+
+    const members = this.repository.listMembers(groupId);
+    if (!members.length) throw conflict('Group mein koi member nahi hai.');
+    const chosen = members[Math.floor(Math.random() * members.length)]!;
+
+    const timestamp = nowIso();
+    this.repository.setLeader(groupId, chosen.id, timestamp);
+    const leader = mapMember(chosen);
+    this.events.publish({ type: 'leader.randomly_assigned', groupId, occurredAt: timestamp, payload: { leader, assignedBy: memberId } });
+    return leader;
+  }
+
   proposeBudget(groupId: string, memberId: string, mode: 'DECIDED' | 'FLEXIBLE', individualBudget: number) {
     this.requireMemberInGroup(groupId, memberId);
     const timestamp = nowIso();

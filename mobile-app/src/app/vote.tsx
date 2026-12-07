@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, Eyebrow, PrimaryButton, Screen, Title } from '@/components/ui';
 import { useAppState } from '@/state/AppContext';
-import { castVote, getDashboard, getGroup, type ApiMember, type CastVoteResult } from '@/services/api';
+import { assignRandomLeader, castVote, getDashboard, getGroup, type ApiMember, type CastVoteResult } from '@/services/api';
 import { colors, radii, spacing } from '@/theme';
 
 const avatarColors = [colors.orange, colors.purple, colors.lime, '#65C8D0', '#F39BC8', '#F4C85A'];
@@ -14,6 +14,7 @@ export default function VoteScreen() {
   const [candidateId, setCandidateId] = useState<string | null>(session?.memberId ?? null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [randomizing, setRandomizing] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<CastVoteResult | null>(null);
 
@@ -53,6 +54,25 @@ export default function VoteScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const pickRandomLeader = async () => {
+    if (!session) return;
+    setRandomizing(true);
+    setError('');
+    try {
+      const response = await assignRandomLeader({ groupId: session.groupId, token: session.token });
+      setResult({ outcome: 'ELECTED', round: 0, nextRound: 0, votesReceived: 0, eligibleVoters: 0, results: [], leader: response.data.leader });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Random leader assign nahi ho saka.');
+    } finally {
+      setRandomizing(false);
+    }
+  };
+
+  const revote = () => {
+    setResult(null);
+    setCandidateId(session?.memberId ?? null);
   };
 
   const continueAfterResult = () => {
@@ -101,6 +121,9 @@ export default function VoteScreen() {
         disabled={saving || !candidateId || loading}
         onPress={() => void submitVote()}
       />
+      <Pressable disabled={randomizing || loading} onPress={() => void pickRandomLeader()} style={styles.randomLink}>
+        <Text style={styles.randomLinkText}>{randomizing ? 'Chun raha hoon…' : '🎲 Ya phir, kisi ko bhi randomly leader bana do'}</Text>
+      </Pressable>
 
       <Modal transparent animationType="fade" visible={Boolean(result)} onRequestClose={() => undefined}>
         <View style={styles.overlay}>
@@ -113,13 +136,19 @@ export default function VoteScreen() {
                   <Text style={styles.resultName}>{result.leader?.name}</Text> jeet gaye — ab yehi hain is trip ke paisay wale sarkar. 💸
                 </Text>
                 <Text style={styles.resultSub}>Jo bhi kharcha ho, inhi se approval lena. Dosti nibhao, lambi lines mat lagao. 😌</Text>
+                <PrimaryButton label="Aage badho →" onPress={continueAfterResult} />
               </>
             ) : result?.outcome === 'TIE' ? (
               <>
                 <Text style={styles.resultEmoji}>🤝😅</Text>
                 <Text style={styles.resultTitle}>Barabar ka scene!</Text>
                 <Text style={styles.resultBody}>Tie ho gaya hai bhai log — dobara vote karna padega.</Text>
-                <Text style={styles.resultSub}>Dosti abhi bhi salamat hai, bas leader abhi tak tay nahi hua. 🙃</Text>
+                <Text style={styles.resultSub}>Ya phir jhanjhat chhodo, system hi kisi ko bhi randomly leader bana de. 🎲</Text>
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+                <PrimaryButton label="Dobara vote karo →" onPress={revote} />
+                <Pressable disabled={randomizing} onPress={() => void pickRandomLeader()} style={styles.randomLink}>
+                  {randomizing ? <ActivityIndicator color={colors.lime} /> : <Text style={styles.randomLinkText}>🎲 Randomly kisi ko bana do</Text>}
+                </Pressable>
               </>
             ) : (
               <>
@@ -129,9 +158,9 @@ export default function VoteScreen() {
                   {result?.votesReceived ?? 0}/{result?.eligibleVoters ?? 0} logon ne vote daal diya hai.
                 </Text>
                 <Text style={styles.resultSub}>Baaki dosto ka vote aane do, result aate hi pata chal jayega. 👀</Text>
+                <PrimaryButton label="Aage badho →" onPress={continueAfterResult} />
               </>
             )}
-            <PrimaryButton label="Aage badho →" onPress={continueAfterResult} />
           </View>
         </View>
       </Modal>
@@ -157,6 +186,8 @@ const styles = StyleSheet.create({
   tieCard: { padding: spacing.md, borderRadius: radii.medium },
   tieText: { color: colors.background, fontSize: 13, lineHeight: 19, fontWeight: '800' },
   error: { color: colors.danger, fontSize: 13, lineHeight: 19 },
+  randomLink: { paddingVertical: spacing.md, alignItems: 'center' },
+  randomLinkText: { color: colors.lime, fontSize: 13, fontWeight: '800' },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
   resultCard: { width: '100%', maxWidth: 480, borderRadius: radii.large, backgroundColor: colors.cardElevated, padding: spacing.lg, gap: spacing.sm, borderWidth: 1, borderColor: colors.line, alignItems: 'center' },
   resultEmoji: { fontSize: 44, marginBottom: spacing.xs },

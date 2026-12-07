@@ -202,6 +202,14 @@ export async function castVote(input: { groupId: string; token: string; candidat
   return decode<{ data: CastVoteResult }>(response, 'cast-vote');
 }
 
+export async function assignRandomLeader(input: { groupId: string; token: string }) {
+  const response = await apiFetch('random-leader', `${API_URL}/api/v1/groups/${input.groupId}/leader/random`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${input.token}` },
+  });
+  return decode<{ data: { leader: ApiMember } }>(response, 'random-leader');
+}
+
 export type ApiBudget = { mode: string; status: string; individualAmount: number; groupAmount: number };
 
 export async function proposeBudget(input: { groupId: string; token: string; mode: 'DECIDED' | 'FLEXIBLE'; individualBudget: number }) {
