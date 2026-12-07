@@ -23,7 +23,7 @@ export default function SetupScreen() {
     try {
       const response = await joinGroup({ groupCode: groupCode.trim(), inviteCode });
       connectBackend(response.data);
-      router.replace('/home');
+      router.replace('/vote');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Join nahi ho saka.');
     } finally {

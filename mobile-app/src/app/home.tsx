@@ -5,7 +5,7 @@ import { BottomNav, Card, Eyebrow, PrimaryButton, ProgressBar, Screen, SectionTi
 import { formatRupees } from '@/data/mockData';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
-import { getDashboard, listVoiceDrafts, type DashboardResponse } from '@/services/api';
+import { getDashboard, listBudgetSuggestions, listVoiceDrafts, type DashboardResponse } from '@/services/api';
 
 const categoryEmoji: Record<string, string> = {
   Food: '🍕',
@@ -20,8 +20,10 @@ export default function HomeScreen() {
   const { groupName, groupCode, session } = useAppState();
   const [notice, setNotice] = useState('');
   const [pendingVoiceCount, setPendingVoiceCount] = useState(0);
+  const [suggestionCount, setSuggestionCount] = useState(0);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const isLeader = Boolean(dashboard && session && dashboard.group.leaderId === session.memberId);
+  const budgetLocked = dashboard?.group.budget.status === 'LOCKED';
 
   useFocusEffect(useCallback(() => {
     if (!session) return;
@@ -31,6 +33,9 @@ export default function HomeScreen() {
     void getDashboard({ groupId: session.groupId, token: session.token })
       .then((response) => setDashboard(response.data))
       .catch(() => setDashboard(null));
+    void listBudgetSuggestions({ groupId: session.groupId, token: session.token })
+      .then((response) => setSuggestionCount(response.data.suggestions.length))
+      .catch(() => setSuggestionCount(0));
   }, [session]));
 
   const spending = dashboard?.spending;
@@ -69,6 +74,19 @@ export default function HomeScreen() {
               <View style={styles.haramiCopy}>
                 <Text style={styles.haramiTitle}>Bhai harami pan ho raha hai, Sheet par dekho.</Text>
                 <Text style={styles.haramiText}>{pendingVoiceCount} voice {pendingVoiceCount === 1 ? 'entry incomplete/pending hai' : 'entries incomplete/pending hain'}. Details fix karni hain.</Text>
+              </View>
+              <Text style={styles.haramiArrow}>→</Text>
+            </Card>
+          </Pressable>
+        ) : null}
+
+        {isLeader && !budgetLocked && suggestionCount > 0 ? (
+          <Pressable onPress={() => router.push('/budget')}>
+            <Card tone="lime" style={styles.haramiAlert}>
+              <Text style={styles.haramiEmoji}>💰</Text>
+              <View style={styles.haramiCopy}>
+                <Text style={styles.suggestionAlertTitle}>Sarkar, budget ke suggestions aa gaye hain!</Text>
+                <Text style={styles.suggestionAlertText}>{suggestionCount} {suggestionCount === 1 ? 'banda' : 'log'} apna budget bata chuke hain. Dekh kar final karo.</Text>
               </View>
               <Text style={styles.haramiArrow}>→</Text>
             </Card>
@@ -173,6 +191,8 @@ const styles = StyleSheet.create({
   haramiTitle: { color: colors.background, fontSize: 14, lineHeight: 19, fontWeight: '900' },
   haramiText: { color: '#603824', fontSize: 10, lineHeight: 15, marginTop: 3 },
   haramiArrow: { color: colors.background, fontSize: 20, fontWeight: '900' },
+  suggestionAlertTitle: { color: colors.background, fontSize: 14, lineHeight: 19, fontWeight: '900' },
+  suggestionAlertText: { color: '#1F3D14', fontSize: 10, lineHeight: 15, marginTop: 3 },
   totalCard: { marginTop: spacing.sm },
   cardLabel: { color: colors.muted, fontSize: 11, letterSpacing: 1.2, fontWeight: '900' },
   totalAmount: { color: colors.white, fontSize: 36, fontWeight: '900', letterSpacing: -1.2, marginVertical: spacing.sm },

@@ -1,21 +1,45 @@
-import { useState } from 'react';
-import { router } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, Eyebrow, PrimaryButton, Screen, Title } from '@/components/ui';
 import { useAppState } from '@/state/AppContext';
-import { castVote, type CastVoteResult } from '@/services/api';
+import { castVote, getDashboard, getGroup, type ApiMember, type CastVoteResult } from '@/services/api';
 import { colors, radii, spacing } from '@/theme';
 
 const avatarColors = [colors.orange, colors.purple, colors.lime, '#65C8D0', '#F39BC8', '#F4C85A'];
 
 export default function VoteScreen() {
   const { apiMembers, session } = useAppState();
+  const [members, setMembers] = useState<ApiMember[]>(apiMembers);
   const [candidateId, setCandidateId] = useState<string | null>(session?.memberId ?? null);
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [result, setResult] = useState<CastVoteResult | null>(null);
 
-  const candidateName = apiMembers.find((member) => member.id === candidateId)?.name ?? '';
+  const candidateName = members.find((member) => member.id === candidateId)?.name ?? '';
+
+  useFocusEffect(useCallback(() => {
+    if (!session) return;
+    let cancelled = false;
+    setLoading(true);
+    void Promise.all([
+      getGroup({ groupId: session.groupId, token: session.token }),
+      getDashboard({ groupId: session.groupId, token: session.token }),
+    ])
+      .then(([groupResponse, dashboardResponse]) => {
+        if (cancelled) return;
+        setMembers(groupResponse.data.members);
+        const leaderId = dashboardResponse.data.group.leaderId;
+        if (leaderId) {
+          const leader = groupResponse.data.members.find((member) => member.id === leaderId) ?? null;
+          setResult({ outcome: 'ELECTED', round: 0, nextRound: 0, votesReceived: 0, eligibleVoters: 0, results: [], leader });
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [session]));
 
   const submitVote = async () => {
     if (!session || !candidateId) return;
@@ -46,7 +70,8 @@ export default function VoteScreen() {
       </View>
 
       <View style={styles.list}>
-        {apiMembers.map((member, index) => {
+        {loading ? <Text style={styles.subtitle}>Members load ho rahe hain…</Text> : null}
+        {members.map((member, index) => {
           const selected = candidateId === member.id;
           const isSelf = member.id === session?.memberId;
           return (
@@ -73,7 +98,7 @@ export default function VoteScreen() {
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <PrimaryButton
         label={saving ? 'Vote ja raha hai…' : `${candidateName || 'Candidate'} ko vote do  →`}
-        disabled={saving || !candidateId}
+        disabled={saving || !candidateId || loading}
         onPress={() => void submitVote()}
       />
 
