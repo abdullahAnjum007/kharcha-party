@@ -64,6 +64,14 @@ export type VoiceDraftRow = {
   updated_at: string;
 };
 
+export type BudgetSuggestionRow = {
+  group_id: string;
+  member_id: string;
+  member_name: string;
+  amount: number;
+  updated_at: string;
+};
+
 export class KharchaRepository {
   constructor(private readonly database: Database) {}
 
@@ -178,6 +186,25 @@ export class KharchaRepository {
       UPDATE groups SET budget_status = 'LOCKED', updated_at = ?
       WHERE id = ? AND budget_status = 'PROPOSED'
     `).run(updatedAt, groupId);
+  }
+
+  upsertBudgetSuggestion(groupId: string, memberId: string, amount: number, timestamp: string) {
+    this.database.raw.prepare(`
+      INSERT INTO budget_suggestions (group_id, member_id, amount, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (group_id, member_id) DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at
+    `).run(groupId, memberId, amount, timestamp, timestamp);
+  }
+
+  listBudgetSuggestions(groupId: string): BudgetSuggestionRow[] {
+    return this.database.raw.prepare(`
+      SELECT budget_suggestions.group_id, budget_suggestions.member_id, members.name AS member_name,
+        budget_suggestions.amount, budget_suggestions.updated_at
+      FROM budget_suggestions
+      JOIN members ON members.id = budget_suggestions.member_id
+      WHERE budget_suggestions.group_id = ?
+      ORDER BY budget_suggestions.updated_at DESC
+    `).all(groupId) as BudgetSuggestionRow[];
   }
 
   insertExpense(expense: ExpenseRow, splits: Array<{ memberId: string; shareAmount: number }>) {

@@ -183,23 +183,23 @@ export async function reviewVoiceDraft(input: { groupId: string; draftId: string
   return decode<{ data: { voiceDraft: VoiceDraft } }>(response, `voice-${input.decision}`);
 }
 
+export type CastVoteResult = {
+  outcome: 'PENDING' | 'ELECTED' | 'TIE';
+  round: number;
+  nextRound: number;
+  votesReceived: number;
+  eligibleVoters: number;
+  results: { candidateId: string; candidateName: string; votes: number }[];
+  leader: ApiMember | null;
+};
+
 export async function castVote(input: { groupId: string; token: string; candidateId: string }) {
   const response = await apiFetch('cast-vote', `${API_URL}/api/v1/groups/${input.groupId}/votes`, {
     method: 'POST',
     headers: { authorization: `Bearer ${input.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ candidateId: input.candidateId }),
   });
-  return decode<{
-    data: {
-      outcome: 'PENDING' | 'ELECTED' | 'TIE';
-      round: number;
-      nextRound: number;
-      votesReceived: number;
-      eligibleVoters: number;
-      results: { candidateId: string; candidateName: string; votes: number }[];
-      leader: ApiMember | null;
-    };
-  }>(response, 'cast-vote');
+  return decode<{ data: CastVoteResult }>(response, 'cast-vote');
 }
 
 export type ApiBudget = { mode: string; status: string; individualAmount: number; groupAmount: number };
@@ -219,6 +219,24 @@ export async function lockBudget(input: { groupId: string; token: string }) {
     headers: { authorization: `Bearer ${input.token}` },
   });
   return decode<{ data: { budget: ApiBudget } }>(response, 'lock-budget');
+}
+
+export type BudgetSuggestion = { memberId: string; memberName: string; amount: number; updatedAt: string };
+
+export async function submitBudgetSuggestion(input: { groupId: string; token: string; amount: number }) {
+  const response = await apiFetch('submit-budget-suggestion', `${API_URL}/api/v1/groups/${input.groupId}/budget/suggestion`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${input.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ amount: input.amount }),
+  });
+  return decode<{ data: { suggestions: BudgetSuggestion[] } }>(response, 'submit-budget-suggestion');
+}
+
+export async function listBudgetSuggestions(input: { groupId: string; token: string }) {
+  const response = await apiFetch('list-budget-suggestions', `${API_URL}/api/v1/groups/${input.groupId}/budget/suggestions`, {
+    headers: { authorization: `Bearer ${input.token}` },
+  });
+  return decode<{ data: { suggestions: BudgetSuggestion[] } }>(response, 'list-budget-suggestions');
 }
 
 export async function listExpenses(input: { groupId: string; token: string; status?: 'PENDING' | 'APPROVED' | 'REJECTED' }) {

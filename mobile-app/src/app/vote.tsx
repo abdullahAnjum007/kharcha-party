@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, Eyebrow, PrimaryButton, Screen, Title } from '@/components/ui';
 import { useAppState } from '@/state/AppContext';
-import { castVote } from '@/services/api';
+import { castVote, type CastVoteResult } from '@/services/api';
 import { colors, radii, spacing } from '@/theme';
 
 const avatarColors = [colors.orange, colors.purple, colors.lime, '#65C8D0', '#F39BC8', '#F4C85A'];
@@ -13,6 +13,7 @@ export default function VoteScreen() {
   const [candidateId, setCandidateId] = useState<string | null>(session?.memberId ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [result, setResult] = useState<CastVoteResult | null>(null);
 
   const candidateName = apiMembers.find((member) => member.id === candidateId)?.name ?? '';
 
@@ -21,13 +22,18 @@ export default function VoteScreen() {
     setSaving(true);
     setError('');
     try {
-      await castVote({ groupId: session.groupId, token: session.token, candidateId });
-      router.push('/budget');
+      const response = await castVote({ groupId: session.groupId, token: session.token, candidateId });
+      setResult(response.data);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Vote submit nahi ho saka.');
     } finally {
       setSaving(false);
     }
+  };
+
+  const continueAfterResult = () => {
+    setResult(null);
+    router.push('/budget-suggestion');
   };
 
   return (
@@ -70,6 +76,40 @@ export default function VoteScreen() {
         disabled={saving || !candidateId}
         onPress={() => void submitVote()}
       />
+
+      <Modal transparent animationType="fade" visible={Boolean(result)} onRequestClose={() => undefined}>
+        <View style={styles.overlay}>
+          <View style={styles.resultCard}>
+            {result?.outcome === 'ELECTED' ? (
+              <>
+                <Text style={styles.resultEmoji}>👑🎉</Text>
+                <Text style={styles.resultTitle}>Taali bajao jaldi!</Text>
+                <Text style={styles.resultBody}>
+                  <Text style={styles.resultName}>{result.leader?.name}</Text> jeet gaye — ab yehi hain is trip ke paisay wale sarkar. 💸
+                </Text>
+                <Text style={styles.resultSub}>Jo bhi kharcha ho, inhi se approval lena. Dosti nibhao, lambi lines mat lagao. 😌</Text>
+              </>
+            ) : result?.outcome === 'TIE' ? (
+              <>
+                <Text style={styles.resultEmoji}>🤝😅</Text>
+                <Text style={styles.resultTitle}>Barabar ka scene!</Text>
+                <Text style={styles.resultBody}>Tie ho gaya hai bhai log — dobara vote karna padega.</Text>
+                <Text style={styles.resultSub}>Dosti abhi bhi salamat hai, bas leader abhi tak tay nahi hua. 🙃</Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.resultEmoji}>⏳🤐</Text>
+                <Text style={styles.resultTitle}>Suspense abhi baaki hai…</Text>
+                <Text style={styles.resultBody}>
+                  {result?.votesReceived ?? 0}/{result?.eligibleVoters ?? 0} logon ne vote daal diya hai.
+                </Text>
+                <Text style={styles.resultSub}>Baaki dosto ka vote aane do, result aate hi pata chal jayega. 👀</Text>
+              </>
+            )}
+            <PrimaryButton label="Aage badho →" onPress={continueAfterResult} />
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -92,4 +132,11 @@ const styles = StyleSheet.create({
   tieCard: { padding: spacing.md, borderRadius: radii.medium },
   tieText: { color: colors.background, fontSize: 13, lineHeight: 19, fontWeight: '800' },
   error: { color: colors.danger, fontSize: 13, lineHeight: 19 },
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
+  resultCard: { width: '100%', maxWidth: 480, borderRadius: radii.large, backgroundColor: colors.cardElevated, padding: spacing.lg, gap: spacing.sm, borderWidth: 1, borderColor: colors.line, alignItems: 'center' },
+  resultEmoji: { fontSize: 44, marginBottom: spacing.xs },
+  resultTitle: { color: colors.white, fontSize: 24, fontWeight: '900', textAlign: 'center' },
+  resultBody: { color: colors.white, fontSize: 16, lineHeight: 23, textAlign: 'center' },
+  resultName: { color: colors.lime, fontWeight: '900' },
+  resultSub: { color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginBottom: spacing.sm },
 });

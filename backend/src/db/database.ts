@@ -131,6 +131,17 @@ export class Database {
         FOREIGN KEY (expense_id) REFERENCES expenses(id) ON DELETE SET NULL
       );
       CREATE INDEX IF NOT EXISTS idx_voice_drafts_group ON voice_drafts(group_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS budget_suggestions (
+        group_id TEXT NOT NULL,
+        member_id TEXT NOT NULL,
+        amount INTEGER NOT NULL CHECK(amount >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (group_id, member_id),
+        FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
+        FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+      );
     `);
 
     const memberColumns = this.raw.pragma('table_info(members)') as Array<{ name: string }>;

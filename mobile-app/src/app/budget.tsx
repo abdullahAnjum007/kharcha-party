@@ -4,12 +4,13 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, Eyebrow, Field, PrimaryButton, Screen, Title } from '@/components/ui';
 import { formatRupees } from '@/data/mockData';
 import { useAppState } from '@/state/AppContext';
-import { getDashboard, lockBudget, proposeBudget } from '@/services/api';
+import { getDashboard, listBudgetSuggestions, lockBudget, proposeBudget, type BudgetSuggestion } from '@/services/api';
 import { colors, radii, spacing } from '@/theme';
 
 export default function BudgetScreen() {
   const { budgetDecided, setBudgetDecided, individualBudget, setIndividualBudget, apiMembers, session } = useAppState();
   const [leaderId, setLeaderId] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<BudgetSuggestion[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -23,6 +24,9 @@ export default function BudgetScreen() {
     if (!session) return;
     void getDashboard({ groupId: session.groupId, token: session.token })
       .then((response) => setLeaderId(response.data.group.leaderId))
+      .catch(() => undefined);
+    void listBudgetSuggestions({ groupId: session.groupId, token: session.token })
+      .then((response) => setSuggestions(response.data.suggestions))
       .catch(() => undefined);
   }, [session]));
 
@@ -69,6 +73,18 @@ export default function BudgetScreen() {
         </Pressable>
       </View>
 
+      {suggestions.length ? (
+        <View style={styles.suggestionSection}>
+          <Text style={styles.suggestionHeading}>🗳️ Sabke suggestions</Text>
+          {suggestions.map((suggestion) => (
+            <Card key={suggestion.memberId} style={styles.suggestionRow}>
+              <Text style={styles.suggestionName}>{suggestion.memberName}</Text>
+              <Text style={styles.suggestionAmount}>{formatRupees(suggestion.amount)}</Text>
+            </Card>
+          ))}
+        </View>
+      ) : null}
+
       {budgetDecided !== null ? (
         <View style={styles.budgetBlock}>
           <Field label="Har bande ka budget" value={individualBudget} onChangeText={setIndividualBudget} keyboardType="number-pad" placeholder="25000" hint="PKR mein amount — commas hum laga denge." />
@@ -110,6 +126,11 @@ const styles = StyleSheet.create({
   optionText: { color: colors.muted, fontSize: 11, lineHeight: 16, marginTop: 5 },
   darkText: { color: colors.background },
   darkSubtext: { color: '#4E493F' },
+  suggestionSection: { gap: spacing.sm, marginTop: spacing.sm },
+  suggestionHeading: { color: colors.white, fontSize: 16, fontWeight: '900' },
+  suggestionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  suggestionName: { color: colors.white, fontSize: 14, fontWeight: '800' },
+  suggestionAmount: { color: colors.lime, fontSize: 14, fontWeight: '900' },
   budgetBlock: { gap: spacing.md, marginTop: spacing.sm },
   previewCard: { gap: spacing.md },
   previewLabel: { color: colors.white, fontSize: 15, fontWeight: '900' },

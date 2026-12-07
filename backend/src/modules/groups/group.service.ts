@@ -226,6 +226,25 @@ export class GroupService {
     return budget;
   }
 
+  submitBudgetSuggestion(groupId: string, memberId: string, amount: number) {
+    this.requireMemberInGroup(groupId, memberId);
+    const timestamp = nowIso();
+    this.repository.upsertBudgetSuggestion(groupId, memberId, amount, timestamp);
+    const suggestions = this.listBudgetSuggestions(groupId);
+    this.events.publish({ type: 'budget.suggested', groupId, occurredAt: timestamp, payload: { memberId, amount } });
+    return suggestions;
+  }
+
+  listBudgetSuggestions(groupId: string) {
+    this.requireGroup(groupId);
+    return this.repository.listBudgetSuggestions(groupId).map((row) => ({
+      memberId: row.member_id,
+      memberName: row.member_name,
+      amount: row.amount,
+      updatedAt: row.updated_at,
+    }));
+  }
+
   requireGroup(groupId: string): GroupRow {
     const group = this.repository.getGroup(groupId);
     if (!group) throw notFound('Group nahi mila.');
