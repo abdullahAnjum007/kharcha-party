@@ -2,14 +2,15 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useState } from 'react';
 import { Card, Eyebrow, Field, PrimaryButton, Screen, Title } from '@/components/ui';
-import { useAppState } from '@/state/AppContext';
+import { useAppState, namePlaceholders } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
-import { createGroup } from '@/services/api';
+import { createGroup, type ApiMember } from '@/services/api';
 
 export default function MembersScreen() {
-  const { groupName, members, memberCodes, setMemberCount, updateMember, connectBackend } = useAppState();
+  const { groupName, members, setMemberCount, updateMember, connectBackend } = useAppState();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [created, setCreated] = useState<{ groupCode: string; members: ApiMember[] } | null>(null);
   const allNamed = members.every((name) => name.trim().length > 0);
 
   const saveGroup = async () => {
@@ -21,7 +22,7 @@ export default function MembersScreen() {
       const memberNames = members.filter((_, index) => index !== creatorIndex).map((name) => name.trim());
       const response = await createGroup({ name: groupName.trim(), creatorName, memberNames });
       connectBackend(response.data);
-      router.push('/vote');
+      setCreated({ groupCode: response.data.group.code, members: response.data.members });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Group create nahi ho saka.');
     } finally {
@@ -29,13 +30,41 @@ export default function MembersScreen() {
     }
   };
 
+  if (created) {
+    return (
+      <Screen>
+        <View style={styles.heading}>
+          <Eyebrow>Gang ban gayi 🎉</Eyebrow>
+          <Title>Yeh codes sabko bhejo</Title>
+          <Text style={styles.subtitle}>Har dost ko uska apna 4-digit login code do, aur group code sabke paas hona chahiye.</Text>
+        </View>
+
+        <Card tone="lime" style={styles.groupCodeCard}>
+          <Text style={styles.groupCodeLabel}>GROUP CODE</Text>
+          <Text style={styles.groupCodeValue}>{created.groupCode}</Text>
+        </Card>
+
+        <View style={styles.inputs}>
+          {created.members.map((member) => (
+            <Card key={member.id} style={styles.revealRow}>
+              <Text style={styles.revealName}>{member.name}</Text>
+              <View style={styles.codePill}><Text style={styles.codeText}>{member.inviteCode ?? '••••'}</Text></View>
+            </Card>
+          ))}
+        </View>
+
+        <PrimaryButton label="Trip shuru karo  →" onPress={() => router.push('/vote')} />
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
       <Pressable onPress={() => router.back()}><Text style={styles.back}>← Wapas</Text></Pressable>
       <View style={styles.heading}>
         <Eyebrow>Apni gang bulao</Eyebrow>
         <Title>Kitne log hain?</Title>
-        <Text style={styles.subtitle}>Leader har dost ka naam add karega. Har naam ke saath personal login code banega.</Text>
+        <Text style={styles.subtitle}>Leader har dost ka naam add karega. Group create hote hi har naam ke saath asal login code milega.</Text>
       </View>
 
       <Card tone="raised" style={styles.counterCard}>
@@ -53,21 +82,14 @@ export default function MembersScreen() {
       <Text style={styles.inputHeading}>Naam likho ✍️</Text>
       <View style={styles.inputs}>
         {members.map((member, index) => (
-          <View key={index} style={styles.memberInputRow}>
-            <View style={styles.memberField}>
-              <Field
-                label={`Member ${index + 1}${index === 1 ? ' (aap)' : ''}`}
-                value={member}
-                onChangeText={(value) => updateMember(index, value)}
-                placeholder={`Dost ${index + 1}`}
-                autoCapitalize="words"
-              />
-            </View>
-            <View style={styles.codeWrap}>
-              <Text style={styles.codeLabel}>LOGIN CODE</Text>
-              <View style={styles.codePill}><Text style={styles.codeText}>{memberCodes[index]}</Text></View>
-            </View>
-          </View>
+          <Field
+            key={index}
+            label={`Member ${index + 1}${index === 1 ? ' (aap)' : ''}`}
+            value={member}
+            onChangeText={(value) => updateMember(index, value)}
+            placeholder={namePlaceholders[index] ?? `Dost ${index + 1}`}
+            autoCapitalize="words"
+          />
         ))}
       </View>
 
@@ -90,11 +112,12 @@ const styles = StyleSheet.create({
   count: { color: colors.white, fontSize: 24, fontWeight: '900', minWidth: 24, textAlign: 'center' },
   inputHeading: { color: colors.white, fontSize: 19, fontWeight: '900', marginTop: spacing.sm },
   inputs: { gap: spacing.md },
-  memberInputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
-  memberField: { flex: 1 },
-  codeWrap: { width: 90, gap: spacing.xs },
-  codeLabel: { color: colors.muted, fontSize: 8, fontWeight: '900', letterSpacing: 0.6, textAlign: 'center' },
-  codePill: { minHeight: 56, borderRadius: radii.medium, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
-  codeText: { color: colors.background, fontSize: 18, fontWeight: '900', letterSpacing: 2 },
   error: { color: colors.danger, fontSize: 13, lineHeight: 19 },
+  groupCodeCard: { alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm },
+  groupCodeLabel: { color: colors.background, fontSize: 11, fontWeight: '900', letterSpacing: 1.4 },
+  groupCodeValue: { color: colors.background, fontSize: 44, fontWeight: '900', letterSpacing: 4 },
+  revealRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  revealName: { color: colors.white, fontSize: 16, fontWeight: '800' },
+  codePill: { minHeight: 48, minWidth: 90, borderRadius: radii.medium, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm },
+  codeText: { color: colors.background, fontSize: 18, fontWeight: '900', letterSpacing: 2 },
 });

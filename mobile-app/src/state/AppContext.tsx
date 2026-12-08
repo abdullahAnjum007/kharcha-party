@@ -14,7 +14,6 @@ type AppState = {
   inviteCode: string;
   setInviteCode: (value: string) => void;
   members: string[];
-  memberCodes: string[];
   apiMembers: ApiMember[];
   setMemberCount: (count: number) => void;
   updateMember: (index: number, name: string) => void;
@@ -34,15 +33,14 @@ type AppState = {
 };
 
 const AppContext = createContext<AppState | undefined>(undefined);
-const defaultNames = ['Ali', 'You', 'Sara', 'Hamza', 'Zoya', 'Daniyal', 'Areeba', 'Bilal'];
+export const namePlaceholders = ['Ali', 'Aapka naam', 'Sara', 'Hamza', 'Zoya', 'Daniyal', 'Areeba', 'Bilal'];
 
 export function AppProvider({ children }: PropsWithChildren) {
   const [setupMode, setSetupMode] = useState<SetupMode>('create');
-  const [groupName, setGroupName] = useState('Hunza Scene 2026');
-  const [groupCode, setGroupCode] = useState('KHP-786');
-  const [inviteCode, setInviteCode] = useState('0427');
-  const [members, setMembers] = useState(defaultNames.slice(0, 4));
-  const [memberCodes, setMemberCodes] = useState(['1842', '0427', '6391', '7754']);
+  const [groupName, setGroupName] = useState('');
+  const [groupCode, setGroupCode] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [members, setMembers] = useState(['', '', '', '']);
   const [apiMembers, setApiMembers] = useState<ApiMember[]>([]);
   const [leader, setLeader] = useState('Ali');
   const [individualBudget, setIndividualBudget] = useState('25000');
@@ -51,12 +49,7 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const setMemberCount = (count: number) => {
     const safeCount = Math.min(8, Math.max(2, count || 2));
-    setMembers((current) =>
-      Array.from({ length: safeCount }, (_, index) => current[index] ?? defaultNames[index] ?? `Dost ${index + 1}`),
-    );
-    setMemberCodes((current) =>
-      Array.from({ length: safeCount }, (_, index) => current[index] ?? String(1000 + ((index + 1) * 1789) % 9000).padStart(4, '0')),
-    );
+    setMembers((current) => Array.from({ length: safeCount }, (_, index) => current[index] ?? ''));
   };
 
   const updateMember = (index: number, name: string) => {
@@ -69,7 +62,6 @@ export function AppProvider({ children }: PropsWithChildren) {
     setGroupCode(group.code);
     if (serverMembers?.length) {
       setMembers(serverMembers.map((item) => item.name));
-      setMemberCodes(serverMembers.map((item) => item.inviteCode ?? '••••'));
       setApiMembers(serverMembers);
     }
   };
@@ -85,7 +77,6 @@ export function AppProvider({ children }: PropsWithChildren) {
       inviteCode,
       setInviteCode,
       members,
-      memberCodes,
       apiMembers,
       setMemberCount,
       updateMember,
@@ -98,7 +89,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       session,
       connectBackend,
     }),
-    [setupMode, groupName, groupCode, inviteCode, members, memberCodes, apiMembers, leader, individualBudget, budgetDecided, session],
+    [setupMode, groupName, groupCode, inviteCode, members, apiMembers, leader, individualBudget, budgetDecided, session],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

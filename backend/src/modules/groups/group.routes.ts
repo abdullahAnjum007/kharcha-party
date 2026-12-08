@@ -10,7 +10,7 @@ const createGroupSchema = z.object({
 });
 
 const joinGroupSchema = z.object({
-  groupCode: z.string().trim().min(5).max(16),
+  groupCode: z.string().trim().min(4).max(16),
   inviteCode: z.string().regex(/^\d{4}$/, 'Invitation code exactly 4 digits ka hona chahiye.'),
 });
 

@@ -45,7 +45,7 @@ void test('complete group, budget, expense, voice, and settlement flow', async (
   });
   assert.equal(createResponse.statusCode, 201);
   const created = createResponse.json<{ data: { group: Group; members: Member[]; member: Member; token: string } }>();
-  assert.match(created.data.group.code, /^KHP-/);
+  assert.match(created.data.group.code, /^[A-Z0-9]{4}$/);
   assert.equal(created.data.members.length, 2);
   const ali = created.data.member;
   const saraInvite = created.data.members.find((member) => member.name === 'Sara');
