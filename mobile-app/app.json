@@ -16,7 +16,8 @@
           "microphonePermission": "kharcha.party ko voice expense record karne ke liye microphone access dein.",
           "enableBackgroundRecording": false
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "ios": {
       "supportsTablet": true

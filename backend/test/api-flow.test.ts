@@ -9,7 +9,8 @@ type Group = {
   name: string;
   code: string;
   leaderId: string | null;
-  budget: { status: string; individualAmount: number; groupAmount: number };
+  votingRound: number;
+  budget: { suggestedAmount: number | null; groupAmount: number; membersWithBudget: number; memberCount: number };
 };
 type Expense = { id: string; status: string; amount: number; source: string };
 
@@ -106,23 +107,24 @@ void test('complete group, budget, expense, voice, and settlement flow', async (
   assert.equal(resetCodeLogin.statusCode, 200);
   assert.equal(resetCodeLogin.json<{ data: { member: Member } }>().data.member.id, joined.data.member.id);
 
-  const proposeResponse = await app.inject({
-    method: 'PUT',
-    url: `/api/v1/groups/${created.data.group.id}/budget`,
-    headers: aliAuth,
-    payload: { mode: 'DECIDED', individualBudget: 25_000 },
-  });
-  assert.equal(proposeResponse.statusCode, 200);
+  const budgetUrl = `/api/v1/groups/${created.data.group.id}/budget`;
+  const memberBeforeLeader = await app.inject({ method: 'PUT', url: budgetUrl, headers: saraAuth, payload: { amount: 20_000 } });
+  assert.equal(memberBeforeLeader.statusCode, 409);
 
-  const lockResponse = await app.inject({
-    method: 'POST',
-    url: `/api/v1/groups/${created.data.group.id}/budget/lock`,
-    headers: aliAuth,
-  });
-  assert.equal(lockResponse.statusCode, 200);
-  const lockedBudget = lockResponse.json<{ data: { budget: Group['budget'] } }>();
-  assert.equal(lockedBudget.data.budget.status, 'LOCKED');
-  assert.equal(lockedBudget.data.budget.groupAmount, 50_000);
+  const leaderBudget = await app.inject({ method: 'PUT', url: budgetUrl, headers: aliAuth, payload: { amount: 25_000 } });
+  assert.equal(leaderBudget.statusCode, 200);
+  const afterLeader = leaderBudget.json<{ data: { member: { budget: number }; budget: Group['budget'] } }>().data;
+  assert.equal(afterLeader.member.budget, 25_000);
+  assert.equal(afterLeader.budget.suggestedAmount, 25_000);
+  assert.equal(afterLeader.budget.groupAmount, 25_000);
+  assert.equal(afterLeader.budget.membersWithBudget, 1);
+
+  const saraBudget = await app.inject({ method: 'PUT', url: budgetUrl, headers: saraAuth, payload: { amount: 25_000 } });
+  assert.equal(saraBudget.statusCode, 200);
+  const afterSara = saraBudget.json<{ data: { budget: Group['budget'] } }>().data.budget;
+  assert.equal(afterSara.suggestedAmount, 25_000);
+  assert.equal(afterSara.groupAmount, 50_000);
+  assert.equal(afterSara.membersWithBudget, 2);
 
   const expenseResponse = await app.inject({
     method: 'POST',
@@ -223,6 +225,55 @@ void test('complete group, budget, expense, voice, and settlement flow', async (
   });
   assert.equal(unauthorizedApproval.statusCode, 403);
   assert.equal(unauthorizedApproval.json<{ error: { code: string } }>().error.code, 'FORBIDDEN');
+});
+
+void test('after a tied vote every member votes again in the next round', async (context) => {
+  const app = await buildApp({
+    databasePath: ':memory:',
+    jwtSecret: 'test-secret-that-is-long-enough-for-jwt',
+    logger: false,
+    voiceAI: fakeVoiceAI,
+  });
+  context.after(async () => app.close());
+
+  const created = (await app.inject({
+    method: 'POST',
+    url: '/api/v1/groups',
+    payload: { name: 'Tie Trip', creatorName: 'Ali', memberNames: ['Sara'] },
+  })).json<{ data: { group: Group; members: Member[]; member: Member; token: string } }>().data;
+  const groupId = created.group.id;
+  const ali = created.member;
+  const sara = created.members.find((member) => member.name === 'Sara')!;
+  const aliAuth = { authorization: `Bearer ${created.token}` };
+  const saraToken = (await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/invite',
+    payload: { groupCode: created.group.code, inviteCode: sara.inviteCode },
+  })).json<{ data: { token: string } }>().data.token;
+  const saraAuth = { authorization: `Bearer ${saraToken}` };
+
+  type VotingState = { group: Group; currentMember: { votedThisRound: boolean }; voting: { round: number; votesReceived: number; eligibleVoters: number } };
+  const dashboardFor = async (headers: Record<string, string>) =>
+    (await app.inject({ method: 'GET', url: `/api/v1/groups/${groupId}/dashboard`, headers })).json<{ data: VotingState }>().data;
+  const vote = async (headers: Record<string, string>, candidateId: string) =>
+    (await app.inject({ method: 'POST', url: `/api/v1/groups/${groupId}/votes`, headers, payload: { candidateId } })).json<{ data: { outcome: string } }>().data.outcome;
+
+  assert.equal(await vote(aliAuth, ali.id), 'PENDING');
+  const aliWaiting = await dashboardFor(aliAuth);
+  assert.equal(aliWaiting.currentMember.votedThisRound, true);
+  assert.deepEqual(aliWaiting.voting, { round: 1, votesReceived: 1, eligibleVoters: 2 });
+
+  assert.equal(await vote(saraAuth, sara.id), 'TIE');
+  for (const headers of [aliAuth, saraAuth]) {
+    const state = await dashboardFor(headers);
+    assert.equal(state.group.leaderId, null);
+    assert.equal(state.currentMember.votedThisRound, false);
+    assert.deepEqual(state.voting, { round: 2, votesReceived: 0, eligibleVoters: 2 });
+  }
+
+  assert.equal(await vote(aliAuth, ali.id), 'PENDING');
+  assert.equal(await vote(saraAuth, ali.id), 'ELECTED');
+  assert.equal((await dashboardFor(saraAuth)).group.leaderId, ali.id);
 });
 
 void test('validation and authentication errors use a stable API envelope', async (context) => {

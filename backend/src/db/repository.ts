@@ -7,9 +7,6 @@ export type GroupRow = {
   status: 'ACTIVE' | 'SETTLED';
   leader_id: string | null;
   voting_round: number;
-  budget_mode: 'UNDECIDED' | 'DECIDED' | 'FLEXIBLE';
-  budget_status: 'UNSET' | 'PROPOSED' | 'LOCKED';
-  individual_budget: number;
   created_at: string;
   updated_at: string;
 };
@@ -21,6 +18,7 @@ export type MemberRow = {
   invite_code_hash: string | null;
   session_active: 0 | 1;
   joined_at: string | null;
+  budget: number | null;
   created_at: string;
 };
 
@@ -73,20 +71,15 @@ export class KharchaRepository {
 
   insertGroup(group: GroupRow) {
     this.database.raw.prepare(`
-      INSERT INTO groups (
-        id, name, code, status, leader_id, voting_round, budget_mode,
-        budget_status, individual_budget, created_at, updated_at
-      ) VALUES (
-        @id, @name, @code, @status, @leader_id, @voting_round, @budget_mode,
-        @budget_status, @individual_budget, @created_at, @updated_at
-      )
+      INSERT INTO groups (id, name, code, status, leader_id, voting_round, created_at, updated_at)
+      VALUES (@id, @name, @code, @status, @leader_id, @voting_round, @created_at, @updated_at)
     `).run(group);
   }
 
   insertMember(member: MemberRow) {
     this.database.raw.prepare(`
-      INSERT INTO members (id, group_id, name, invite_code_hash, session_active, joined_at, created_at)
-      VALUES (@id, @group_id, @name, @invite_code_hash, @session_active, @joined_at, @created_at)
+      INSERT INTO members (id, group_id, name, invite_code_hash, session_active, joined_at, budget, created_at)
+      VALUES (@id, @group_id, @name, @invite_code_hash, @session_active, @joined_at, @budget, @created_at)
     `).run(member);
   }
 
@@ -165,19 +158,12 @@ export class KharchaRepository {
     this.database.raw.prepare('UPDATE groups SET voting_round = voting_round + 1, updated_at = ? WHERE id = ?').run(updatedAt, groupId);
   }
 
-  proposeBudget(groupId: string, mode: 'DECIDED' | 'FLEXIBLE', individualBudget: number, updatedAt: string) {
-    this.database.raw.prepare(`
-      UPDATE groups
-      SET budget_mode = ?, budget_status = 'PROPOSED', individual_budget = ?, updated_at = ?
-      WHERE id = ?
-    `).run(mode, individualBudget, updatedAt, groupId);
+  hasVoted(groupId: string, round: number, voterId: string): boolean {
+    return Boolean(this.database.raw.prepare('SELECT 1 FROM votes WHERE group_id = ? AND round = ? AND voter_id = ?').get(groupId, round, voterId));
   }
 
-  lockBudget(groupId: string, updatedAt: string) {
-    this.database.raw.prepare(`
-      UPDATE groups SET budget_status = 'LOCKED', updated_at = ?
-      WHERE id = ? AND budget_status = 'PROPOSED'
-    `).run(updatedAt, groupId);
+  setMemberBudget(memberId: string, budget: number) {
+    this.database.raw.prepare('UPDATE members SET budget = ? WHERE id = ?').run(budget, memberId);
   }
 
   insertExpense(expense: ExpenseRow, splits: Array<{ memberId: string; shareAmount: number }>) {

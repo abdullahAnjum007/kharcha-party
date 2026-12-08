@@ -64,6 +64,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     origin: options.corsOrigin === '*' || !options.corsOrigin
       ? true
       : options.corsOrigin.split(',').map((origin) => origin.trim()),
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
     credentials: true,
   });
   await app.register(helmet, { contentSecurityPolicy: false });

@@ -3,11 +3,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useState } from 'react';
 import { Card, Eyebrow, Field, PrimaryButton, Screen, Title } from '@/components/ui';
 import { useAppState } from '@/state/AppContext';
+import { nextOnboardingRoute } from '@/state/onboarding';
 import { colors, radii, spacing } from '@/theme';
-import { getGroup, joinGroup } from '@/services/api';
+import { joinGroup } from '@/services/api';
 
 export default function SetupScreen() {
-  const { setupMode, setSetupMode, groupName, setGroupName, groupCode, setGroupCode, inviteCode, setInviteCode, connectBackend } = useAppState();
+  const { setupMode, setSetupMode, groupName, setGroupName, connectBackend } = useAppState();
+  const [groupCode, setGroupCode] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const isCreate = setupMode === 'create';
@@ -22,16 +25,17 @@ export default function SetupScreen() {
     setError('');
     try {
       const response = await joinGroup({ groupCode: groupCode.trim(), inviteCode });
-      const details = await getGroup({ groupId: response.data.group.id, token: response.data.token });
-      connectBackend({ ...response.data, members: details.data.members });
-
-      if (!details.data.group.leaderId) {
-        router.replace('/vote');
-      } else if (details.data.group.budget.status !== 'LOCKED') {
-        router.replace('/budget');
-      } else {
-        router.replace('/home');
-      }
+      const { token, group, member } = response.data;
+      connectBackend({ token, group, member, inviteCode });
+      router.replace(await nextOnboardingRoute({
+        token,
+        groupId: group.id,
+        groupName: group.name,
+        groupCode: group.code,
+        memberId: member.id,
+        memberName: member.name,
+        inviteCode,
+      }));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Join nahi ho saka.');
     } finally {

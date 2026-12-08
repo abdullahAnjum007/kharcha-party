@@ -1,95 +1,90 @@
-import { PropsWithChildren, createContext, useContext, useMemo, useState } from 'react';
-import type { ApiMember } from '@/services/api';
+import { PropsWithChildren, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import * as SecureStore from 'expo-secure-store';
 
 export type SetupMode = 'create' | 'join';
-export type BackendSession = { token: string; groupId: string; memberId: string; memberName: string };
+export type BackendSession = {
+  token: string;
+  groupId: string;
+  groupName: string;
+  groupCode: string;
+  memberId: string;
+  memberName: string;
+  inviteCode: string;
+};
 
 type AppState = {
   setupMode: SetupMode;
   setSetupMode: (mode: SetupMode) => void;
   groupName: string;
   setGroupName: (value: string) => void;
-  groupCode: string;
-  setGroupCode: (value: string) => void;
-  inviteCode: string;
-  setInviteCode: (value: string) => void;
-  members: string[];
-  apiMembers: ApiMember[];
-  setMemberCount: (count: number) => void;
-  updateMember: (index: number, name: string) => void;
-  leader: string;
-  setLeader: (name: string) => void;
-  individualBudget: string;
-  setIndividualBudget: (value: string) => void;
-  budgetDecided: boolean | null;
-  setBudgetDecided: (value: boolean) => void;
   session: BackendSession | null;
+  sessionLoaded: boolean;
+  restoredSession: BackendSession | null;
   connectBackend: (input: {
     token: string;
     group: { id: string; name: string; code: string };
     member: { id: string; name: string };
-    members?: ApiMember[];
+    inviteCode: string;
   }) => void;
+  signOut: () => void;
 };
 
+const SESSION_KEY = 'kharcha-party.session';
 const AppContext = createContext<AppState | undefined>(undefined);
-export const namePlaceholders = ['Ali', 'Aapka naam', 'Sara', 'Hamza', 'Zoya', 'Daniyal', 'Areeba', 'Bilal'];
+
+async function readStoredSession(): Promise<BackendSession | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(SESSION_KEY);
+    return raw ? (JSON.parse(raw) as BackendSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeSession(session: BackendSession | null) {
+  const write = session ? SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session)) : SecureStore.deleteItemAsync(SESSION_KEY);
+  write.catch(() => undefined);
+}
 
 export function AppProvider({ children }: PropsWithChildren) {
   const [setupMode, setSetupMode] = useState<SetupMode>('create');
   const [groupName, setGroupName] = useState('');
-  const [groupCode, setGroupCode] = useState('');
-  const [inviteCode, setInviteCode] = useState('');
-  const [members, setMembers] = useState(['', '', '', '']);
-  const [apiMembers, setApiMembers] = useState<ApiMember[]>([]);
-  const [leader, setLeader] = useState('Ali');
-  const [individualBudget, setIndividualBudget] = useState('25000');
-  const [budgetDecided, setBudgetDecided] = useState<boolean | null>(true);
   const [session, setSession] = useState<BackendSession | null>(null);
+  const [sessionLoaded, setSessionLoaded] = useState(false);
+  const [restoredSession, setRestoredSession] = useState<BackendSession | null>(null);
 
-  const setMemberCount = (count: number) => {
-    const safeCount = Math.min(8, Math.max(2, count || 2));
-    setMembers((current) => Array.from({ length: safeCount }, (_, index) => current[index] ?? ''));
-  };
+  useEffect(() => {
+    void readStoredSession().then((stored) => {
+      setSession(stored);
+      setRestoredSession(stored);
+      setSessionLoaded(true);
+    });
+  }, []);
 
-  const updateMember = (index: number, name: string) => {
-    setMembers((current) => current.map((member, memberIndex) => (memberIndex === index ? name : member)));
-  };
+  const connectBackend = useCallback<AppState['connectBackend']>(({ token, group, member, inviteCode }) => {
+    const next: BackendSession = {
+      token,
+      groupId: group.id,
+      groupName: group.name,
+      groupCode: group.code,
+      memberId: member.id,
+      memberName: member.name,
+      inviteCode,
+    };
+    setSession(next);
+    storeSession(next);
+  }, []);
 
-  const connectBackend: AppState['connectBackend'] = ({ token, group, member, members: serverMembers }) => {
-    setSession({ token, groupId: group.id, memberId: member.id, memberName: member.name });
-    setGroupName(group.name);
-    setGroupCode(group.code);
-    if (serverMembers?.length) {
-      setMembers(serverMembers.map((item) => item.name));
-      setApiMembers(serverMembers);
-    }
-  };
+  const signOut = useCallback(() => {
+    setSession(null);
+    setRestoredSession(null);
+    setGroupName('');
+    storeSession(null);
+  }, []);
 
   const value = useMemo(
-    () => ({
-      setupMode,
-      setSetupMode,
-      groupName,
-      setGroupName,
-      groupCode,
-      setGroupCode,
-      inviteCode,
-      setInviteCode,
-      members,
-      apiMembers,
-      setMemberCount,
-      updateMember,
-      leader,
-      setLeader,
-      individualBudget,
-      setIndividualBudget,
-      budgetDecided,
-      setBudgetDecided,
-      session,
-      connectBackend,
-    }),
-    [setupMode, groupName, groupCode, inviteCode, members, apiMembers, leader, individualBudget, budgetDecided, session],
+    () => ({ setupMode, setSetupMode, groupName, setGroupName, session, sessionLoaded, restoredSession, connectBackend, signOut }),
+    [setupMode, groupName, session, sessionLoaded, restoredSession, connectBackend, signOut],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
@@ -100,5 +95,3 @@ export function useAppState() {
   if (!context) throw new Error('useAppState must be used inside AppProvider');
   return context;
 }
-
-// Later: replace this local provider with backend persistence and real-time group sync.

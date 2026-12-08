@@ -2,27 +2,40 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useState } from 'react';
 import { Card, Eyebrow, Field, PrimaryButton, Screen, Title } from '@/components/ui';
-import { useAppState, namePlaceholders } from '@/state/AppContext';
+import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
 import { createGroup, type ApiMember } from '@/services/api';
 
+const friendPlaceholders = ['Ali', 'Sara', 'Hamza', 'Zoya', 'Daniyal', 'Areeba', 'Bilal'];
+const MIN_FRIENDS = 1;
+const MAX_FRIENDS = 7;
+
 export default function MembersScreen() {
-  const { groupName, members, setMemberCount, updateMember, connectBackend } = useAppState();
+  const { groupName, connectBackend } = useAppState();
+  const [creatorName, setCreatorName] = useState('');
+  const [friends, setFriends] = useState(['', '']);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [created, setCreated] = useState<{ groupCode: string; members: ApiMember[] } | null>(null);
-  const allNamed = members.every((name) => name.trim().length > 0);
+  const [created, setCreated] = useState<{ groupCode: string; creatorId: string; members: ApiMember[] } | null>(null);
+  const allNamed = creatorName.trim().length > 0 && friends.every((name) => name.trim().length > 0);
+
+  const setFriendCount = (count: number) => {
+    const safeCount = Math.min(MAX_FRIENDS, Math.max(MIN_FRIENDS, count));
+    setFriends((current) => Array.from({ length: safeCount }, (_, index) => current[index] ?? ''));
+  };
 
   const saveGroup = async () => {
     setLoading(true);
     setError('');
     try {
-      const creatorIndex = members.length > 1 ? 1 : 0;
-      const creatorName = members[creatorIndex]!.trim();
-      const memberNames = members.filter((_, index) => index !== creatorIndex).map((name) => name.trim());
-      const response = await createGroup({ name: groupName.trim(), creatorName, memberNames });
-      connectBackend(response.data);
-      setCreated({ groupCode: response.data.group.code, members: response.data.members });
+      const response = await createGroup({
+        name: groupName.trim(),
+        creatorName: creatorName.trim(),
+        memberNames: friends.map((name) => name.trim()),
+      });
+      const { token, group, member, members } = response.data;
+      connectBackend({ token, group, member, inviteCode: member.inviteCode ?? '' });
+      setCreated({ groupCode: group.code, creatorId: member.id, members });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Group create nahi ho saka.');
     } finally {
@@ -36,7 +49,7 @@ export default function MembersScreen() {
         <View style={styles.heading}>
           <Eyebrow>Gang ban gayi 🎉</Eyebrow>
           <Title>Yeh codes sabko bhejo</Title>
-          <Text style={styles.subtitle}>Har dost ko uska apna 4-digit login code do, aur group code sabke paas hona chahiye.</Text>
+          <Text style={styles.subtitle}>Har dost ko uska apna 4-digit login code do, aur group code sabke paas hona chahiye. Ye codes sirf abhi dikh rahe hain — screenshot le lo.</Text>
         </View>
 
         <Card tone="lime" style={styles.groupCodeCard}>
@@ -47,13 +60,13 @@ export default function MembersScreen() {
         <View style={styles.inputs}>
           {created.members.map((member) => (
             <Card key={member.id} style={styles.revealRow}>
-              <Text style={styles.revealName}>{member.name}</Text>
+              <Text style={styles.revealName}>{member.name}{member.id === created.creatorId ? ' (aap)' : ''}</Text>
               <View style={styles.codePill}><Text style={styles.codeText}>{member.inviteCode ?? '••••'}</Text></View>
             </Card>
           ))}
         </View>
 
-        <PrimaryButton label="Trip shuru karo  →" onPress={() => router.push('/vote')} />
+        <PrimaryButton label="Codes bhej diye, voting pe chalo  🗳️" onPress={() => router.replace('/vote')} />
       </Screen>
     );
   }
@@ -63,38 +76,40 @@ export default function MembersScreen() {
       <Pressable onPress={() => router.back()}><Text style={styles.back}>← Wapas</Text></Pressable>
       <View style={styles.heading}>
         <Eyebrow>Apni gang bulao</Eyebrow>
-        <Title>Kitne log hain?</Title>
-        <Text style={styles.subtitle}>Leader har dost ka naam add karega. Group create hote hi har naam ke saath asal login code milega.</Text>
+        <Title>Kaun kaun aa raha hai?</Title>
+        <Text style={styles.subtitle}>Pehle apna naam, phir dosto ke. Group create hote hi har naam ke saath asal login code milega.</Text>
       </View>
+
+      <Field label="Aapka naam" value={creatorName} onChangeText={setCreatorName} placeholder="e.g. Abdullah" autoCapitalize="words" />
 
       <Card tone="raised" style={styles.counterCard}>
         <View>
-          <Text style={styles.counterLabel}>Total travellers</Text>
-          <Text style={styles.counterHint}>2 se 8 log</Text>
+          <Text style={styles.counterLabel}>Kitne dost?</Text>
+          <Text style={styles.counterHint}>Aap ke ilawa {MIN_FRIENDS} se {MAX_FRIENDS}</Text>
         </View>
         <View style={styles.counter}>
-          <Pressable onPress={() => setMemberCount(members.length - 1)} style={styles.counterButton}><Text style={styles.counterButtonText}>−</Text></Pressable>
-          <Text style={styles.count}>{members.length}</Text>
-          <Pressable onPress={() => setMemberCount(members.length + 1)} style={styles.counterButton}><Text style={styles.counterButtonText}>+</Text></Pressable>
+          <Pressable onPress={() => setFriendCount(friends.length - 1)} style={styles.counterButton}><Text style={styles.counterButtonText}>−</Text></Pressable>
+          <Text style={styles.count}>{friends.length}</Text>
+          <Pressable onPress={() => setFriendCount(friends.length + 1)} style={styles.counterButton}><Text style={styles.counterButtonText}>+</Text></Pressable>
         </View>
       </Card>
 
-      <Text style={styles.inputHeading}>Naam likho ✍️</Text>
+      <Text style={styles.inputHeading}>Dosto ke naam ✍️</Text>
       <View style={styles.inputs}>
-        {members.map((member, index) => (
+        {friends.map((friend, index) => (
           <Field
             key={index}
-            label={`Member ${index + 1}${index === 1 ? ' (aap)' : ''}`}
-            value={member}
-            onChangeText={(value) => updateMember(index, value)}
-            placeholder={namePlaceholders[index] ?? `Dost ${index + 1}`}
+            label={`Dost ${index + 1}`}
+            value={friend}
+            onChangeText={(value) => setFriends((current) => current.map((name, i) => (i === index ? value : name)))}
+            placeholder={friendPlaceholders[index] ?? `Dost ${index + 1}`}
             autoCapitalize="words"
           />
         ))}
       </View>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <PrimaryButton label={loading ? 'Group ban raha hai…' : 'Voting shuru karo  🗳️'} disabled={!allNamed || loading} onPress={() => void saveGroup()} />
+      <PrimaryButton label={loading ? 'Group ban raha hai…' : 'Group banao  →'} disabled={!allNamed || loading} onPress={() => void saveGroup()} />
     </Screen>
   );
 }

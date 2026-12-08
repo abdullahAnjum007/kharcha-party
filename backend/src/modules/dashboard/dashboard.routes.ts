@@ -24,7 +24,16 @@ export async function registerDashboardRoutes(app: FastifyInstance, services: Se
     return {
       data: {
         group: snapshot.group,
-        currentMember: { ...member, role: snapshot.group.leaderId === member.id ? 'LEADER' : 'TRAVELLER' },
+        currentMember: {
+          ...member,
+          role: snapshot.group.leaderId === member.id ? 'LEADER' : 'TRAVELLER',
+          votedThisRound: services.groups.hasVotedThisRound(groupId, member.id),
+        },
+        voting: {
+          round: snapshot.group.votingRound,
+          votesReceived: services.repository.countVotes(groupId, snapshot.group.votingRound),
+          eligibleVoters: snapshot.members.length,
+        },
         spending: {
           approved: spending.approved,
           pending: spending.pending,

@@ -1,16 +1,41 @@
+import { useEffect, useState } from 'react';
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Card, Eyebrow, PrimaryButton, Screen, Title } from '@/components/ui';
 import { useAppState } from '@/state/AppContext';
+import { nextOnboardingRoute } from '@/state/onboarding';
 import { colors, radii, spacing } from '@/theme';
 
 export default function WelcomeScreen() {
-  const { setSetupMode } = useAppState();
+  const { setSetupMode, restoredSession, sessionLoaded, signOut } = useAppState();
+  const [resumeFailed, setResumeFailed] = useState(false);
+  const resuming = !sessionLoaded || (Boolean(restoredSession) && !resumeFailed);
+
+  useEffect(() => {
+    if (!restoredSession) return;
+    nextOnboardingRoute(restoredSession)
+      .then((route) => router.replace(route))
+      .catch((reason: unknown) => {
+        if (reason instanceof Error && /token|unauthori/i.test(reason.message)) signOut();
+        setResumeFailed(true);
+      });
+  }, [restoredSession, signOut]);
 
   const begin = (mode: 'create' | 'join') => {
     setSetupMode(mode);
     router.push('/setup');
   };
+
+  if (resuming) {
+    return (
+      <Screen>
+        <View style={styles.resuming}>
+          <ActivityIndicator size="large" color={colors.lime} />
+          <Text style={styles.subtitle}>{restoredSession ? `Wapas aa gaye, ${restoredSession.memberName}…` : 'Load ho raha hai…'}</Text>
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
@@ -46,6 +71,7 @@ export default function WelcomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  resuming: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, paddingTop: spacing.xxl },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: spacing.sm },
   logo: { color: colors.white, fontSize: 20, fontWeight: '900', letterSpacing: -0.5 },
   demoPill: { backgroundColor: colors.cardElevated, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radii.pill },

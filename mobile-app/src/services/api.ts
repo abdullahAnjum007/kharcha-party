@@ -6,8 +6,10 @@ const defaultApiUrl = Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? defaultApiUrl).replace(/\/$/, '');
 const logApi = process.env.EXPO_PUBLIC_LOG_API === 'true';
 
-export type ApiMember = { id: string; name: string; inviteCode?: string };
+export type ApiMember = { id: string; name: string; joined?: boolean; budget?: number | null; inviteCode?: string };
 export type ApiGroup = { id: string; name: string; code: string };
+export type ApiGroupBudget = { suggestedAmount: number | null; groupAmount: number; membersWithBudget: number; memberCount: number };
+export type ApiGroupDetails = ApiGroup & { leaderId: string | null; votingRound: number; budget: ApiGroupBudget };
 export type AuthResult = { group: ApiGroup; member: ApiMember; members?: ApiMember[]; token: string };
 export type VoiceDraft = {
   id: string;
@@ -42,13 +44,17 @@ export type ApiExpense = {
 };
 
 export type DashboardResponse = {
-  group: ApiGroup & {
-    leaderId: string | null;
-    status: string;
-    votingRound: number;
-    budget: { mode: string; status: string; individualAmount: number; groupAmount: number };
+  group: ApiGroupDetails & { status: string };
+  currentMember: {
+    id: string;
+    name: string;
+    joined: boolean;
+    joinedAt: string | null;
+    budget: number | null;
+    role: 'LEADER' | 'TRAVELLER';
+    votedThisRound: boolean;
   };
-  currentMember: { id: string; name: string; joined: boolean; joinedAt: string | null; role: string };
+  voting: { round: number; votesReceived: number; eligibleVoters: number };
   spending: {
     approved: number;
     pending: number;
@@ -172,15 +178,7 @@ export async function getGroup(input: { groupId: string; token: string }) {
   const response = await apiFetch('group-details', `${API_URL}/api/v1/groups/${input.groupId}`, {
     headers: { authorization: `Bearer ${input.token}` },
   });
-  return decode<{
-    data: {
-      group: ApiGroup & {
-        leaderId: string | null;
-        budget: { mode: string; status: 'UNSET' | 'PROPOSED' | 'LOCKED'; individualAmount: number; groupAmount: number };
-      };
-      members: ApiMember[];
-    };
-  }>(response, 'group-details');
+  return decode<{ data: { group: ApiGroupDetails; members: ApiMember[] } }>(response, 'group-details');
 }
 
 export async function reviewVoiceDraft(input: { groupId: string; draftId: string; token: string; decision: 'accept' | 'deny' }) {
@@ -210,23 +208,13 @@ export async function castVote(input: { groupId: string; token: string; candidat
   }>(response, 'cast-vote');
 }
 
-export type ApiBudget = { mode: string; status: string; individualAmount: number; groupAmount: number };
-
-export async function proposeBudget(input: { groupId: string; token: string; mode: 'DECIDED' | 'FLEXIBLE'; individualBudget: number }) {
-  const response = await apiFetch('propose-budget', `${API_URL}/api/v1/groups/${input.groupId}/budget`, {
+export async function setMyBudget(input: { groupId: string; token: string; amount: number }) {
+  const response = await apiFetch('set-budget', `${API_URL}/api/v1/groups/${input.groupId}/budget`, {
     method: 'PUT',
     headers: { authorization: `Bearer ${input.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ mode: input.mode, individualBudget: input.individualBudget }),
+    body: JSON.stringify({ amount: input.amount }),
   });
-  return decode<{ data: { budget: ApiBudget } }>(response, 'propose-budget');
-}
-
-export async function lockBudget(input: { groupId: string; token: string }) {
-  const response = await apiFetch('lock-budget', `${API_URL}/api/v1/groups/${input.groupId}/budget/lock`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${input.token}` },
-  });
-  return decode<{ data: { budget: ApiBudget } }>(response, 'lock-budget');
+  return decode<{ data: { member: ApiMember; budget: ApiGroupBudget } }>(response, 'set-budget');
 }
 
 export async function listExpenses(input: { groupId: string; token: string; status?: 'PENDING' | 'APPROVED' | 'REJECTED' }) {

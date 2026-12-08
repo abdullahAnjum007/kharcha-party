@@ -17,7 +17,7 @@ const categoryEmoji: Record<string, string> = {
 };
 
 export default function HomeScreen() {
-  const { groupName, groupCode, session } = useAppState();
+  const { session, signOut } = useAppState();
   const [notice, setNotice] = useState('');
   const [pendingVoiceCount, setPendingVoiceCount] = useState(0);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
@@ -46,16 +46,28 @@ export default function HomeScreen() {
       <Screen>
         <View style={styles.header}>
           <View style={styles.headerCopy}>
-            <Eyebrow>{groupCode}</Eyebrow>
-            <Text style={styles.groupName}>{groupName}</Text>
+            <Eyebrow>Group code · {session?.groupCode}</Eyebrow>
+            <Text style={styles.groupName}>{session?.groupName}</Text>
           </View>
-          <View style={styles.logoCircle}><Text style={styles.logoEmoji}>🪩</Text></View>
+          <Pressable
+            onPress={() => {
+              signOut();
+              router.replace('/');
+            }}
+            style={styles.logoutButton}
+          >
+            <Text style={styles.logoutText}>Logout</Text>
+          </Pressable>
         </View>
 
         <View style={styles.greetingRow}>
-          <View>
-            <Text style={styles.greeting}>Hey {isLeader ? 'leader' : 'traveller'} {isLeader ? '👑' : '🎒'}</Text>
-            <Text style={styles.greetingSub}>{isLeader ? 'Aaj kitna udaana hai?' : 'Kharchay dekho, tension nahi.'}</Text>
+          <View style={styles.greetingCopy}>
+            <Text style={styles.greeting}>Hey {session?.memberName} {isLeader ? '👑' : '🎒'}</Text>
+            <Text style={styles.greetingSub}>{isLeader ? 'Aap leader ho. Aaj kitna udaana hai?' : 'Kharchay dekho, tension nahi.'}</Text>
+          </View>
+          <View style={styles.myCodeCard}>
+            <Text style={styles.myCodeLabel}>MERA CODE</Text>
+            <Text style={styles.myCodeValue}>{session?.inviteCode || '••••'}</Text>
           </View>
         </View>
 
@@ -87,7 +99,7 @@ export default function HomeScreen() {
           <Card style={styles.miniCard}>
             <Text style={styles.miniEmoji}>🎯</Text>
             <Text style={styles.miniLabel}>Mera budget</Text>
-            <Text style={styles.miniAmount}>{formatRupees(dashboard?.group.budget.individualAmount ?? 0)}</Text>
+            <Text style={styles.miniAmount}>{formatRupees(dashboard?.currentMember.budget ?? 0)}</Text>
           </Card>
           <Card style={styles.miniCard}>
             <Text style={styles.miniEmoji}>🔥</Text>
@@ -157,9 +169,13 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerCopy: { flex: 1, gap: 3 },
   groupName: { color: colors.white, fontSize: 18, fontWeight: '900' },
-  logoCircle: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.cardElevated, alignItems: 'center', justifyContent: 'center' },
-  logoEmoji: { fontSize: 22 },
-  greetingRow: { marginTop: spacing.lg, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  logoutButton: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radii.pill, backgroundColor: colors.cardElevated },
+  logoutText: { color: colors.muted, fontSize: 12, fontWeight: '800' },
+  greetingRow: { marginTop: spacing.lg, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
+  greetingCopy: { flex: 1 },
+  myCodeCard: { alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radii.medium, backgroundColor: colors.lime },
+  myCodeLabel: { color: colors.background, fontSize: 9, fontWeight: '900', letterSpacing: 1.2 },
+  myCodeValue: { color: colors.background, fontSize: 20, fontWeight: '900', letterSpacing: 2 },
   greeting: { color: colors.white, fontSize: 28, fontWeight: '900', letterSpacing: -0.7 },
   greetingSub: { color: colors.muted, fontSize: 13, marginTop: 4 },
   haramiAlert: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md },

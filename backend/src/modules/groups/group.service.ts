@@ -15,25 +15,30 @@ const mapMember = (member: MemberRow, inviteCode?: string) => ({
   name: member.name,
   joined: member.session_active === 1,
   joinedAt: member.joined_at,
+  budget: member.budget,
   ...(inviteCode ? { inviteCode } : {}),
 });
 
-const mapGroup = (group: GroupRow, memberCount: number) => ({
-  id: group.id,
-  name: group.name,
-  code: group.code,
-  status: group.status,
-  leaderId: group.leader_id,
-  votingRound: group.voting_round,
-  budget: {
-    mode: group.budget_mode,
-    status: group.budget_status,
-    individualAmount: group.individual_budget,
-    groupAmount: group.individual_budget * memberCount,
-  },
-  createdAt: group.created_at,
-  updatedAt: group.updated_at,
-});
+const mapGroup = (group: GroupRow, members: MemberRow[]) => {
+  const leader = members.find((member) => member.id === group.leader_id);
+  const budgets = members.map((member) => member.budget).filter((budget): budget is number => budget !== null);
+  return {
+    id: group.id,
+    name: group.name,
+    code: group.code,
+    status: group.status,
+    leaderId: group.leader_id,
+    votingRound: group.voting_round,
+    budget: {
+      suggestedAmount: leader?.budget ?? null,
+      groupAmount: budgets.reduce((sum, budget) => sum + budget, 0),
+      membersWithBudget: budgets.length,
+      memberCount: members.length,
+    },
+    createdAt: group.created_at,
+    updatedAt: group.updated_at,
+  };
+};
 
 export class GroupService {
   constructor(
@@ -58,9 +63,6 @@ export class GroupService {
       status: 'ACTIVE',
       leader_id: null,
       voting_round: 1,
-      budget_mode: 'UNDECIDED',
-      budget_status: 'UNSET',
-      individual_budget: 0,
       created_at: timestamp,
       updated_at: timestamp,
     };
@@ -77,6 +79,7 @@ export class GroupService {
           invite_code_hash: credential.hash,
           session_active: index === 0 ? 1 : 0,
           joined_at: index === 0 ? timestamp : null,
+          budget: null,
           created_at: timestamp,
         } satisfies MemberRow,
       };
@@ -90,7 +93,7 @@ export class GroupService {
 
     this.events.publish({ type: 'group.created', groupId, occurredAt: timestamp, payload: { groupId, memberCount: members.length } });
     const mappedMembers = membersWithCodes.map((item) => mapMember(item.member, item.inviteCode));
-    return { group: mapGroup(group, members.length), members: mappedMembers, member: mappedMembers[0]! };
+    return { group: mapGroup(group, members), members: mappedMembers, member: mappedMembers[0]! };
   }
 
   loginWithInviteCode(code: string, inviteCode: string) {
@@ -106,7 +109,7 @@ export class GroupService {
     member = { ...member, session_active: 1, joined_at: member.joined_at ?? timestamp };
 
     this.events.publish({ type: 'member.logged_in', groupId: group.id, occurredAt: timestamp, payload: { member: mapMember(member) } });
-    return { group: mapGroup(group, this.repository.listMembers(group.id).length), member: mapMember(member) };
+    return { group: mapGroup(group, this.repository.listMembers(group.id)), member: mapMember(member) };
   }
 
   addMembers(groupId: string, requesterId: string, names: string[]) {
@@ -132,6 +135,7 @@ export class GroupService {
           invite_code_hash: credential.hash,
           session_active: 0,
           joined_at: null,
+          budget: null,
           created_at: timestamp,
         } satisfies MemberRow,
       };
@@ -161,7 +165,7 @@ export class GroupService {
   snapshot(groupId: string) {
     const group = this.requireGroup(groupId);
     const members = this.repository.listMembers(groupId);
-    return { group: mapGroup(group, members.length), members: members.map((member) => mapMember(member)) };
+    return { group: mapGroup(group, members), members: members.map((member) => mapMember(member)) };
   }
 
   castVote(groupId: string, voterId: string, candidateId: string) {
@@ -204,26 +208,25 @@ export class GroupService {
     return { outcome, round: group.voting_round, nextRound, votesReceived: totalVotes, eligibleVoters, results, leader };
   }
 
-  proposeBudget(groupId: string, memberId: string, mode: 'DECIDED' | 'FLEXIBLE', individualBudget: number) {
+  setBudget(groupId: string, memberId: string, amount: number) {
+    const group = this.requireGroup(groupId);
     this.requireMemberInGroup(groupId, memberId);
+    if (!group.leader_id) throw conflict('Pehle leader elect karein.');
+    if (group.leader_id !== memberId && this.repository.getMember(group.leader_id)?.budget == null) {
+      throw conflict('Pehle leader apna budget daalega, phir aap.');
+    }
+
     const timestamp = nowIso();
-    this.repository.proposeBudget(groupId, mode, individualBudget, timestamp);
-    const budget = this.snapshot(groupId).group.budget;
-    this.events.publish({ type: 'budget.proposed', groupId, occurredAt: timestamp, payload: { budget, proposedBy: memberId } });
-    return budget;
+    this.repository.setMemberBudget(memberId, amount);
+    const snapshot = this.snapshot(groupId);
+    const member = snapshot.members.find((item) => item.id === memberId)!;
+    this.events.publish({ type: 'budget.updated', groupId, occurredAt: timestamp, payload: { memberId, amount, budget: snapshot.group.budget } });
+    return { member, budget: snapshot.group.budget };
   }
 
-  lockBudget(groupId: string, memberId: string) {
+  hasVotedThisRound(groupId: string, memberId: string) {
     const group = this.requireGroup(groupId);
-    if (!group.leader_id) throw conflict('Pehle leader elect karein.');
-    if (group.leader_id !== memberId) throw forbidden('Sirf leader budget lock kar sakta hai.');
-    if (group.budget_status !== 'PROPOSED') throw conflict('Lock karne se pehle budget propose karein.');
-
-    const timestamp = nowIso();
-    this.repository.lockBudget(groupId, timestamp);
-    const budget = this.snapshot(groupId).group.budget;
-    this.events.publish({ type: 'budget.locked', groupId, occurredAt: timestamp, payload: { budget, lockedBy: memberId } });
-    return budget;
+    return this.repository.hasVoted(groupId, group.voting_round, memberId);
   }
 
   requireGroup(groupId: string): GroupRow {

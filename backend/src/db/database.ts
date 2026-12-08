@@ -138,6 +138,9 @@ export class Database {
       this.raw.exec('ALTER TABLE members ADD COLUMN invite_code_hash TEXT');
     }
     this.raw.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_members_group_invite_code ON members(group_id, invite_code_hash)');
+    if (!memberColumns.some((column) => column.name === 'budget')) {
+      this.raw.exec('ALTER TABLE members ADD COLUMN budget INTEGER CHECK(budget IS NULL OR budget > 0)');
+    }
 
     const voiceDraftColumns = this.raw.pragma('table_info(voice_drafts)') as Array<{ name: string; notnull: 0 | 1 }>;
     if (voiceDraftColumns.some((column) => column.name === 'amount' && column.notnull === 1)) {

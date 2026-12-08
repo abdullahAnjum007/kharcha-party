@@ -18,10 +18,7 @@ const groupParamsSchema = z.object({ groupId: z.string().uuid() });
 const memberParamsSchema = z.object({ groupId: z.string().uuid(), memberId: z.string().uuid() });
 const addMembersSchema = z.object({ names: z.array(z.string().trim().min(1).max(40)).min(1).max(49) });
 const voteSchema = z.object({ candidateId: z.string().uuid() });
-const budgetSchema = z.object({
-  mode: z.enum(['DECIDED', 'FLEXIBLE']),
-  individualBudget: z.number().int().min(0).max(1_000_000_000),
-});
+const budgetSchema = z.object({ amount: z.number().int().min(1).max(1_000_000_000) });
 
 function assertTokenGroup(request: FastifyRequest, groupId: string) {
   if (request.user.groupId !== groupId) throw forbidden('Token kisi aur group ka hai.');
@@ -79,13 +76,7 @@ export async function registerGroupRoutes(app: FastifyInstance, services: Servic
   app.put('/api/v1/groups/:groupId/budget', { preHandler: app.authenticate }, async (request) => {
     const { groupId } = groupParamsSchema.parse(request.params);
     assertTokenGroup(request, groupId);
-    const input = budgetSchema.parse(request.body);
-    return { data: { budget: services.groups.proposeBudget(groupId, request.user.memberId, input.mode, input.individualBudget) } };
-  });
-
-  app.post('/api/v1/groups/:groupId/budget/lock', { preHandler: app.authenticate }, async (request) => {
-    const { groupId } = groupParamsSchema.parse(request.params);
-    assertTokenGroup(request, groupId);
-    return { data: { budget: services.groups.lockBudget(groupId, request.user.memberId) } };
+    const { amount } = budgetSchema.parse(request.body);
+    return { data: services.groups.setBudget(groupId, request.user.memberId, amount) };
   });
 }
