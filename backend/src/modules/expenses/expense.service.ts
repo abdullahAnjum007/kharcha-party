@@ -44,6 +44,39 @@ export class ExpenseService {
     return this.mapExpenseWithSplits(updated);
   }
 
+  update(groupId: string, leaderId: string, expenseId: string, input: { title: string; category: string; amount: number; paidByMemberId?: string | undefined }) {
+    const group = this.groups.requireGroup(groupId);
+    if (group.leader_id !== leaderId) throw forbidden('Sirf leader expense edit kar sakta hai.');
+    const expense = this.repository.getExpense(expenseId);
+    if (!expense || expense.group_id !== groupId) throw notFound('Expense nahi mila.');
+
+    const payerId = input.paidByMemberId ?? expense.paid_by_member_id;
+    this.groups.requireMemberInGroup(groupId, payerId);
+
+    const existingSplitIds = this.repository.getExpenseSplits(expenseId).map((split) => split.member_id);
+    const splits = this.computeSplits(input.amount, existingSplitIds.length ? existingSplitIds : [payerId]);
+    const timestamp = nowIso();
+
+    const updated: ExpenseRow = this.repository.transaction(() => {
+      this.repository.updateExpense(expenseId, { title: input.title.trim(), category: input.category.trim(), amount: input.amount, paidByMemberId: payerId }, timestamp);
+      this.repository.replaceExpenseSplits(expenseId, splits);
+      return { ...expense, title: input.title.trim(), category: input.category.trim(), amount: input.amount, paid_by_member_id: payerId, updated_at: timestamp };
+    });
+
+    this.events.publish({ type: 'expense.updated', groupId, occurredAt: timestamp, payload: { expense: this.mapExpense(updated) } });
+    return this.mapExpenseWithSplits(updated);
+  }
+
+  delete(groupId: string, leaderId: string, expenseId: string) {
+    const group = this.groups.requireGroup(groupId);
+    if (group.leader_id !== leaderId) throw forbidden('Sirf leader expense delete kar sakta hai.');
+    const expense = this.repository.getExpense(expenseId);
+    if (!expense || expense.group_id !== groupId) throw notFound('Expense nahi mila.');
+
+    this.repository.deleteExpense(expenseId);
+    this.events.publish({ type: 'expense.deleted', groupId, occurredAt: nowIso(), payload: { expenseId } });
+  }
+
   addVoiceTranscript(groupId: string, memberId: string, transcript: string, splitAmongMemberIds?: string[]) {
     this.groups.requireMemberInGroup(groupId, memberId);
     const parsed = this.parseTranscript(transcript);
@@ -96,12 +129,7 @@ export class ExpenseService {
     if (splitIds.length === 0) throw badRequest('Expense kam az kam ek member ke saath split hona chahiye.');
     for (const memberId of splitIds) this.groups.requireMemberInGroup(groupId, memberId);
 
-    const baseShare = Math.floor(input.amount / splitIds.length);
-    let remainder = input.amount % splitIds.length;
-    const splits = splitIds.map((memberId) => ({
-      memberId,
-      shareAmount: baseShare + (remainder-- > 0 ? 1 : 0),
-    }));
+    const splits = this.computeSplits(input.amount, splitIds);
     const timestamp = nowIso();
     const expense: ExpenseRow = {
       id: createId(),
@@ -118,6 +146,15 @@ export class ExpenseService {
     };
     this.repository.insertExpense(expense, splits);
     return expense;
+  }
+
+  private computeSplits(amount: number, memberIds: string[]) {
+    const baseShare = Math.floor(amount / memberIds.length);
+    let remainder = amount % memberIds.length;
+    return memberIds.map((memberId) => ({
+      memberId,
+      shareAmount: baseShare + (remainder-- > 0 ? 1 : 0),
+    }));
   }
 
   private mapExpense(expense: ExpenseRow) {

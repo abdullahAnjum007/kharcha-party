@@ -110,6 +110,21 @@ export class KharchaRepository {
     return Boolean(this.database.raw.prepare('SELECT 1 FROM groups WHERE code = ?').get(code));
   }
 
+  listAllGroupsWithCounts(): Array<GroupRow & { member_count: number; expense_count: number; leader_name: string | null }> {
+    return this.database.raw.prepare(`
+      SELECT g.*,
+        (SELECT COUNT(*) FROM members m WHERE m.group_id = g.id) AS member_count,
+        (SELECT COUNT(*) FROM expenses e WHERE e.group_id = g.id) AS expense_count,
+        (SELECT name FROM members lm WHERE lm.id = g.leader_id) AS leader_name
+      FROM groups g
+      ORDER BY g.created_at DESC
+    `).all() as Array<GroupRow & { member_count: number; expense_count: number; leader_name: string | null }>;
+  }
+
+  deleteGroup(id: string) {
+    this.database.raw.prepare('DELETE FROM groups WHERE id = ?').run(id);
+  }
+
   listMembers(groupId: string): MemberRow[] {
     return this.database.raw.prepare('SELECT * FROM members WHERE group_id = ? ORDER BY created_at ASC').all(groupId) as MemberRow[];
   }
@@ -241,6 +256,22 @@ export class KharchaRepository {
 
   setExpenseStatus(id: string, status: ExpenseRow['status'], updatedAt: string) {
     this.database.raw.prepare('UPDATE expenses SET status = ?, updated_at = ? WHERE id = ?').run(status, updatedAt, id);
+  }
+
+  updateExpense(id: string, fields: { title: string; category: string; amount: number; paidByMemberId: string }, updatedAt: string) {
+    this.database.raw.prepare(`
+      UPDATE expenses SET title = ?, category = ?, amount = ?, paid_by_member_id = ?, updated_at = ? WHERE id = ?
+    `).run(fields.title, fields.category, fields.amount, fields.paidByMemberId, updatedAt, id);
+  }
+
+  replaceExpenseSplits(expenseId: string, splits: Array<{ memberId: string; shareAmount: number }>) {
+    this.database.raw.prepare('DELETE FROM expense_splits WHERE expense_id = ?').run(expenseId);
+    const insertSplit = this.database.raw.prepare('INSERT INTO expense_splits (expense_id, member_id, share_amount) VALUES (?, ?, ?)');
+    for (const split of splits) insertSplit.run(expenseId, split.memberId, split.shareAmount);
+  }
+
+  deleteExpense(id: string) {
+    this.database.raw.prepare('DELETE FROM expenses WHERE id = ?').run(id);
   }
 
   insertVoiceLog(log: VoiceLogRow) {

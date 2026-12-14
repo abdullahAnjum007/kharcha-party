@@ -11,6 +11,7 @@ import { KharchaRepository } from './db/repository.js';
 import { AppError } from './lib/errors.js';
 import { EventHub } from './lib/event-hub.js';
 import { sanitizeForLog, sanitizeResponsePayload } from './lib/safe-log.js';
+import { registerAdminRoutes } from './modules/admin/admin.routes.js';
 import { registerDashboardRoutes } from './modules/dashboard/dashboard.routes.js';
 import { registerExpenseRoutes } from './modules/expenses/expense.routes.js';
 import { ExpenseService } from './modules/expenses/expense.service.js';
@@ -65,6 +66,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
       ? true
       : options.corsOrigin.split(',').map((origin) => origin.trim()),
     credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
   });
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(rateLimit, { max: 200, timeWindow: '1 minute' });
@@ -161,6 +163,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await registerExpenseRoutes(app, services);
   await registerVoiceRoutes(app, services);
   await registerDashboardRoutes(app, services);
+  await registerAdminRoutes(app, services);
 
   app.addHook('onClose', async () => {
     events.closeAll();
