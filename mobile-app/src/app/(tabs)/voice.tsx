@@ -7,8 +7,7 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from 'expo-audio';
-import { BottomNav, Card, Eyebrow, Field, PrimaryButton, Screen, SectionTitle } from '@/components/ui';
-import { voiceLogs as demoVoiceLogs } from '@/data/mockData';
+import { Card, Eyebrow, Field, PrimaryButton, Screen, SectionTitle } from '@/components/ui';
 import { createExpense, getGroup, listVoiceDrafts, reviewVoiceDraft, uploadVoiceDraft, type ApiMember, type VoiceDraft } from '@/services/api';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
@@ -27,10 +26,11 @@ export default function VoiceScreen() {
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState('');
   const [newLogs, setNewLogs] = useState<DisplayLog[]>([]);
-  const logs: DisplayLog[] = [...newLogs, ...demoVoiceLogs];
+  const logs = newLogs;
 
   const [mode, setMode] = useState<EntryMode>('voice');
   const [members, setMembers] = useState<ApiMember[]>([]);
+  const [isLeader, setIsLeader] = useState(false);
   const [manualTitle, setManualTitle] = useState('');
   const [manualAmount, setManualAmount] = useState('');
   const [manualCategory, setManualCategory] = useState<string | null>(null);
@@ -50,11 +50,14 @@ export default function VoiceScreen() {
       }))))
       .catch(() => undefined);
     void getGroup({ groupId: session.groupId, token: session.token })
-      .then((response) => setMembers(response.data.members))
+      .then((response) => {
+        setMembers(response.data.members);
+        setIsLeader(response.data.group.leaderId === session.memberId);
+      })
       .catch(() => undefined);
   }, [session]);
 
-  const selectedPaidBy = manualPaidBy ?? session?.memberId ?? null;
+  const selectedPaidBy = isLeader ? (manualPaidBy ?? session?.memberId ?? null) : (session?.memberId ?? null);
 
   const submitManual = async () => {
     if (!session) return;
@@ -86,7 +89,7 @@ export default function VoiceScreen() {
       setManualTitle('');
       setManualAmount('');
       setManualCategory(null);
-      setManualSuccess('Entry add ho gayi ✅ Home par dekho.');
+      setManualSuccess(isLeader ? 'Entry add ho gayi ✅ Home par dekho.' : 'Request leader ko bhej di ✈️ Approval ka wait karo.');
     } catch (reason) {
       setManualError(reason instanceof Error ? reason.message : 'Entry save nahi ho saki.');
     } finally {
@@ -218,14 +221,18 @@ export default function VoiceScreen() {
                 </Pressable>
               ))}
             </View>
-            <Text style={styles.inputLabel}>Paid by</Text>
-            <View style={styles.chips}>
-              {members.map((member) => (
-                <Pressable key={member.id} disabled={manualSaving} onPress={() => setManualPaidBy(member.id)} style={[styles.chip, selectedPaidBy === member.id && styles.chipActive]}>
-                  <Text style={[styles.chipText, selectedPaidBy === member.id && styles.chipTextActive]}>{member.name}</Text>
-                </Pressable>
-              ))}
-            </View>
+            {isLeader ? (
+              <>
+                <Text style={styles.inputLabel}>Paid by</Text>
+                <View style={styles.chips}>
+                  {members.map((member) => (
+                    <Pressable key={member.id} disabled={manualSaving} onPress={() => setManualPaidBy(member.id)} style={[styles.chip, selectedPaidBy === member.id && styles.chipActive]}>
+                      <Text style={[styles.chipText, selectedPaidBy === member.id && styles.chipTextActive]}>{member.name}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : null}
             {manualError ? <Text style={styles.error}>{manualError}</Text> : null}
             {manualSuccess ? <Text style={styles.success}>{manualSuccess}</Text> : null}
             <PrimaryButton label={manualSaving ? 'Save ho raha hai…' : 'Expense add karo'} disabled={manualSaving || !session} onPress={() => void submitManual()} />
@@ -234,6 +241,7 @@ export default function VoiceScreen() {
 
         <SectionTitle>Recent transcripts</SectionTitle>
         <View style={styles.logs}>
+          {logs.length === 0 ? <Text style={styles.empty}>Abhi koi voice entry nahi hui. Pehli entry record karo!</Text> : null}
           {logs.map((log) => (
             <Card key={log.id} style={styles.logCard}>
               <View style={styles.logTop}>
@@ -259,7 +267,6 @@ export default function VoiceScreen() {
           <Text style={styles.futureText}>Transcript aur parsed amount pehle modal mein aate hain. Deny se kuch save nahi hota; Accept se expense row banti hai.</Text>
         </Card>
       </Screen>
-      <BottomNav />
 
       <Modal transparent animationType="fade" visible={processing || Boolean(draft)} onRequestClose={() => undefined}>
         <View style={styles.overlay}>
@@ -346,6 +353,7 @@ const styles = StyleSheet.create({
   noticeText: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 5 },
   error: { color: colors.danger, fontSize: 13, lineHeight: 19 },
   logs: { gap: spacing.sm },
+  empty: { color: colors.muted, fontSize: 13, lineHeight: 19, paddingVertical: spacing.sm },
   logCard: { gap: spacing.md },
   logTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   status: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: radii.pill },

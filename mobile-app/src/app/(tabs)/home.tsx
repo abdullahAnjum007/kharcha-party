@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { BottomNav, Card, Eyebrow, PrimaryButton, ProgressBar, Screen, SectionTitle } from '@/components/ui';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Card, Eyebrow, PrimaryButton, ProgressBar, Screen, SectionTitle } from '@/components/ui';
 import { formatRupees } from '@/data/mockData';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
-import { getDashboard, listBudgetSuggestions, listVoiceDrafts, type DashboardResponse } from '@/services/api';
+import { getDashboard, listBudgetSuggestions, listExpenses, listVoiceDrafts, type ApiExpense, type DashboardResponse } from '@/services/api';
+import { useGroupEvents } from '@/hooks/useGroupEvents';
 
 const categoryEmoji: Record<string, string> = {
   Food: '🍕',
@@ -17,34 +18,53 @@ const categoryEmoji: Record<string, string> = {
 };
 
 export default function HomeScreen() {
-  const { groupName, groupCode, session } = useAppState();
+  const { groupName, groupCode, session, leaveGroup } = useAppState();
   const [notice, setNotice] = useState('');
   const [pendingVoiceCount, setPendingVoiceCount] = useState(0);
   const [suggestionCount, setSuggestionCount] = useState(0);
+  const [pendingExpenses, setPendingExpenses] = useState<ApiExpense[]>([]);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
+  const [loading, setLoading] = useState(true);
   const isLeader = Boolean(dashboard && session && dashboard.group.leaderId === session.memberId);
   const budgetLocked = dashboard?.group.budget.status === 'LOCKED';
 
-  useFocusEffect(useCallback(() => {
+  const load = useCallback(() => {
     if (!session) return;
     void listVoiceDrafts({ groupId: session.groupId, token: session.token })
       .then((response) => setPendingVoiceCount(response.data.voiceDrafts.filter((draft) => ['NEEDS_DETAILS', 'PENDING_REVIEW'].includes(draft.status)).length))
       .catch(() => setPendingVoiceCount(0));
     void getDashboard({ groupId: session.groupId, token: session.token })
       .then((response) => setDashboard(response.data))
-      .catch(() => setDashboard(null));
+      .catch(() => setDashboard(null))
+      .finally(() => setLoading(false));
     void listBudgetSuggestions({ groupId: session.groupId, token: session.token })
       .then((response) => setSuggestionCount(response.data.suggestions.length))
       .catch(() => setSuggestionCount(0));
-  }, [session]));
+    void listExpenses({ groupId: session.groupId, token: session.token, status: 'PENDING' })
+      .then((response) => setPendingExpenses(response.data.expenses))
+      .catch(() => setPendingExpenses([]));
+  }, [session]);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useGroupEvents(session?.groupId, session?.token, load);
+
+  const pendingExpenseCount = pendingExpenses.length;
+  const myPendingCount = pendingExpenses.filter((expense) => expense.createdBy?.id === session?.memberId).length;
 
   const spending = dashboard?.spending;
-  const spent = (spending?.approved ?? 0) + (spending?.pending ?? 0);
+  const spent = spending?.approved ?? 0;
   const totalBudget = spending?.groupBudget ?? 0;
   const progress = spending?.progressPercent ?? 0;
   const recentExpenses = dashboard?.recentExpenses.slice(0, 3) ?? [];
   const payments = dashboard?.settlement.payments.slice(0, 2) ?? [];
   const settlementSummary = dashboard?.settlement.summary ?? 'Abhi koi expense nahi hai.';
+
+  const confirmLeaveGroup = () => {
+    Alert.alert('Group chhodna hai?', 'Aap wapas onboarding screen par chale jaoge. Dobara join karne ke liye code chahiye hoga.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Chhodo', style: 'destructive', onPress: () => { leaveGroup(); router.replace('/'); } },
+    ]);
+  };
 
   return (
     <View style={styles.root}>
@@ -54,13 +74,16 @@ export default function HomeScreen() {
             <Eyebrow>{groupCode}</Eyebrow>
             <Text style={styles.groupName}>{groupName}</Text>
           </View>
-          <View style={styles.logoCircle}><Text style={styles.logoEmoji}>🪩</Text></View>
+          <View style={styles.headerActions}>
+            <Pressable onPress={confirmLeaveGroup}><Text style={styles.leaveLink}>Chhodo ↩</Text></Pressable>
+            <View style={styles.logoCircle}><Text style={styles.logoEmoji}>🪩</Text></View>
+          </View>
         </View>
 
         <View style={styles.greetingRow}>
           <View>
-            <Text style={styles.greeting}>Hey {isLeader ? 'leader' : 'traveller'} 👋</Text>
-            <Text style={styles.greetingSub}>{isLeader ? 'Aaj kitna udaana hai?' : 'Kharchay dekho, tension nahi.'}</Text>
+            <Text style={styles.greeting}>{isLeader ? 'Sarkar hazir hain 👑' : 'Aap sirf public ho 🎭'}</Text>
+            <Text style={styles.greetingSub}>{isLeader ? 'Sabka paisa aapke rehem pe hai. Zimmedari se chalao, warna agli trip solo jaana padega 😅' : 'Paisa leader ke paas hai — dua karo woh honest nikle, warna dosti ka hisaab gaya.'}</Text>
           </View>
           <View style={styles.roleBadge}>
             <Text style={styles.roleBadgeText}>{isLeader ? '👑' : '🎒'}</Text>
@@ -93,82 +116,115 @@ export default function HomeScreen() {
           </Pressable>
         ) : null}
 
-        <Card tone="raised" style={styles.totalCard}>
-          <Text style={styles.cardLabel}>GROUP SPENDING</Text>
-          <Text style={styles.totalAmount}>{formatRupees(spent)}</Text>
-          <View style={styles.budgetLine}>
-            <Text style={styles.budgetText}>{formatRupees(totalBudget)} budget</Text>
-            <Text style={styles.budgetPercent}>{progress}% used</Text>
-          </View>
-          <ProgressBar value={progress} />
-          <Text style={styles.safeText}>{formatRupees(Math.max(0, totalBudget - spent))} abhi safe hain. Filhal. 😅</Text>
-        </Card>
-
-        <View style={styles.miniGrid}>
-          <Card style={styles.miniCard}>
-            <Text style={styles.miniEmoji}>🎯</Text>
-            <Text style={styles.miniLabel}>Mera budget</Text>
-            <Text style={styles.miniAmount}>{formatRupees(dashboard?.group.budget.individualAmount ?? 0)}</Text>
-          </Card>
-          <Card style={styles.miniCard}>
-            <Text style={styles.miniEmoji}>🔥</Text>
-            <Text style={styles.miniLabel}>Mera kharcha</Text>
-            <Text style={styles.miniAmount}>{formatRupees(spending?.currentMemberPaid ?? 0)}</Text>
-          </Card>
-        </View>
-
-        <SectionTitle>{isLeader ? 'Leader controls' : 'Aap ka scene'}</SectionTitle>
-        <Card tone={isLeader ? 'lime' : 'purple'} style={styles.actionCard}>
-          <Text style={styles.actionEmoji}>{isLeader ? '🎙️' : '🧾'}</Text>
-          <View style={styles.actionCopy}>
-            <Text style={styles.actionTitle}>{isLeader ? 'Kharcha add karo' : 'Expense request bhejo'}</Text>
-            <Text style={styles.actionText}>{isLeader ? 'Type karo ya voice se bolo. “Dinner 8200, Ali ne diye.”' : 'Receipt ya amount bhejo. Leader approve karega.'}</Text>
-          </View>
-          <Pressable onPress={() => isLeader ? router.push('/voice') : setNotice('Request leader ko bhej di ✈️')} style={styles.roundAction}>
-            <Text style={styles.roundActionText}>→</Text>
-          </Pressable>
-        </Card>
-        {notice ? <Text style={styles.notice}>{notice}</Text> : null}
-
-        <SectionTitle>Recent hungama</SectionTitle>
-        <Card>
-          {recentExpenses.length ? (
-            recentExpenses.map((expense, index) => (
-              <View key={expense.id} style={[styles.activityRow, index < recentExpenses.length - 1 && styles.activityBorder]}>
-                <View style={styles.activityIcon}><Text>{categoryEmoji[expense.category] ?? '💸'}</Text></View>
-                <View style={styles.activityCopy}>
-                  <Text style={styles.activityTitle}>{expense.title}</Text>
-                  <Text style={styles.activityMeta}>{expense.paidBy?.name ?? 'Koi'} ne pay kiya</Text>
-                </View>
-                <Text style={styles.activityAmount}>{formatRupees(expense.amount)}</Text>
+        {isLeader && pendingExpenseCount > 0 ? (
+          <Pressable onPress={() => router.push('/notifications')}>
+            <Card tone="orange" style={styles.haramiAlert}>
+              <Text style={styles.haramiEmoji}>🔔</Text>
+              <View style={styles.haramiCopy}>
+                <Text style={styles.suggestionAlertTitle}>{pendingExpenseCount} naya {pendingExpenseCount === 1 ? 'expense request aaya' : 'expense requests aaye'} hai!</Text>
+                <Text style={styles.suggestionAlertText}>Approve ya reject karne ke liye tap karo.</Text>
               </View>
-            ))
-          ) : (
-            <Text style={styles.emptyText}>Abhi koi kharcha nahi hua. Pehli entry add karo!</Text>
-          )}
-        </Card>
+              <Text style={styles.haramiArrow}>→</Text>
+            </Card>
+          </Pressable>
+        ) : null}
 
-        <Card tone="raised" style={styles.sheetAccess}>
-          <View style={styles.sheetIcon}><Text style={styles.sheetEmoji}>📊</Text></View>
-          <View style={styles.sheetCopy}>
-            <Text style={styles.sheetTitle}>{isLeader ? 'Full spreadsheet access' : 'Read-only spreadsheet'}</Text>
-            <Text style={styles.sheetText}>{isLeader ? 'Rows edit karo, categories fix karo.' : 'Sab dekh sakte ho, edit leader karega.'}</Text>
-          </View>
-        </Card>
+        {!isLeader && myPendingCount > 0 ? (
+          <Pressable onPress={() => router.push('/sheet')}>
+            <Card tone="purple" style={styles.haramiAlert}>
+              <Text style={styles.haramiEmoji}>⏳</Text>
+              <View style={styles.haramiCopy}>
+                <Text style={styles.suggestionAlertTitle}>{myPendingCount} {myPendingCount === 1 ? 'request' : 'requests'} abhi pending {myPendingCount === 1 ? 'hai' : 'hain'}!</Text>
+                <Text style={styles.suggestionAlertText}>Leader ke approve karne ka wait karo. Sabar karo, paisa aa jayega 🤞</Text>
+              </View>
+              <Text style={styles.haramiArrow}>→</Text>
+            </Card>
+          </Pressable>
+        ) : null}
 
-        <SectionTitle>Settlement preview</SectionTitle>
-        <Card tone="orange" style={styles.settlement}>
-          <Text style={styles.settlementTitle}>{settlementSummary}</Text>
-          {payments.map((payment, index) => (
-            <View key={index} style={styles.settlementLine}>
-              <Text style={styles.settlementText}>{payment.fromName} owes {payment.toName}</Text>
-              <Text style={styles.settlementAmount}>{formatRupees(payment.amount)}</Text>
+        {loading ? (
+          <Card tone="raised" style={styles.totalCard}>
+            <Text style={styles.cardLabel}>Dashboard load ho raha hai…</Text>
+          </Card>
+        ) : (
+          <>
+            <Card tone="raised" style={styles.totalCard}>
+              <Text style={styles.cardLabel}>GROUP SPENDING</Text>
+              <Text style={styles.totalAmount}>{formatRupees(spent)}</Text>
+              <View style={styles.budgetLine}>
+                <Text style={styles.budgetText}>{formatRupees(totalBudget)} budget</Text>
+                <Text style={styles.budgetPercent}>{progress}% used</Text>
+              </View>
+              <ProgressBar value={progress} />
+              <Text style={styles.safeText}>{formatRupees(Math.max(0, totalBudget - spent))} abhi safe hain. Filhal. 😅</Text>
+            </Card>
+
+            <View style={styles.miniGrid}>
+              <Card style={styles.miniCard}>
+                <Text style={styles.miniEmoji}>🎯</Text>
+                <Text style={styles.miniLabel}>Mera budget</Text>
+                <Text style={styles.miniAmount}>{formatRupees(dashboard?.group.budget.individualAmount ?? 0)}</Text>
+              </Card>
+              <Card style={styles.miniCard}>
+                <Text style={styles.miniEmoji}>🔥</Text>
+                <Text style={styles.miniLabel}>Mera kharcha</Text>
+                <Text style={styles.miniAmount}>{formatRupees(spending?.currentMemberPaid ?? 0)}</Text>
+              </Card>
             </View>
-          ))}
-          <PrimaryButton label="Poora settlement dekho" variant="secondary" onPress={() => setNotice('Settlement abhi demo preview hai ✌️')} />
-        </Card>
+
+            <SectionTitle>{isLeader ? 'Leader controls' : 'Aap ka scene'}</SectionTitle>
+            <Card tone={isLeader ? 'lime' : 'purple'} style={styles.actionCard}>
+              <Text style={styles.actionEmoji}>{isLeader ? '🎙️' : '🧾'}</Text>
+              <View style={styles.actionCopy}>
+                <Text style={styles.actionTitle}>{isLeader ? 'Kharcha add karo' : 'Expense request bhejo'}</Text>
+                <Text style={styles.actionText}>{isLeader ? 'Type karo ya voice se bolo. “Dinner 8200, Ali ne diye.”' : 'Receipt ya amount bhejo. Leader approve karega.'}</Text>
+              </View>
+              <Pressable onPress={() => router.push('/voice')} style={styles.roundAction}>
+                <Text style={styles.roundActionText}>→</Text>
+              </Pressable>
+            </Card>
+            {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+
+            <SectionTitle>Recent hungama</SectionTitle>
+            <Card>
+              {recentExpenses.length ? (
+                recentExpenses.map((expense, index) => (
+                  <View key={expense.id} style={[styles.activityRow, index < recentExpenses.length - 1 && styles.activityBorder]}>
+                    <View style={styles.activityIcon}><Text>{categoryEmoji[expense.category] ?? '💸'}</Text></View>
+                    <View style={styles.activityCopy}>
+                      <Text style={styles.activityTitle}>{expense.title}</Text>
+                      <Text style={styles.activityMeta}>{expense.paidBy?.name ?? 'Koi'} ne pay kiya</Text>
+                    </View>
+                    <Text style={styles.activityAmount}>{formatRupees(expense.amount)}</Text>
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.emptyText}>Abhi koi kharcha nahi hua. Pehli entry add karo!</Text>
+              )}
+            </Card>
+
+            <Card tone="raised" style={styles.sheetAccess}>
+              <View style={styles.sheetIcon}><Text style={styles.sheetEmoji}>📊</Text></View>
+              <View style={styles.sheetCopy}>
+                <Text style={styles.sheetTitle}>{isLeader ? 'Full spreadsheet access' : 'Read-only spreadsheet'}</Text>
+                <Text style={styles.sheetText}>{isLeader ? 'Rows edit karo, categories fix karo.' : 'Sab dekh sakte ho, edit leader karega.'}</Text>
+              </View>
+            </Card>
+
+            <SectionTitle>Settlement preview</SectionTitle>
+            <Card tone="orange" style={styles.settlement}>
+              <Text style={styles.settlementTitle}>{settlementSummary}</Text>
+              {payments.map((payment, index) => (
+                <View key={index} style={styles.settlementLine}>
+                  <Text style={styles.settlementText}>{payment.fromName} owes {payment.toName}</Text>
+                  <Text style={styles.settlementAmount}>{formatRupees(payment.amount)}</Text>
+                </View>
+              ))}
+              <PrimaryButton label="Poora settlement dekho" variant="secondary" onPress={() => setNotice('Settlement abhi demo preview hai ✌️')} />
+            </Card>
+          </>
+        )}
       </Screen>
-      <BottomNav />
     </View>
   );
 }
@@ -178,6 +234,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerCopy: { flex: 1, gap: 3 },
   groupName: { color: colors.white, fontSize: 18, fontWeight: '900' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  leaveLink: { color: colors.muted, fontSize: 11, fontWeight: '800' },
   logoCircle: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.cardElevated, alignItems: 'center', justifyContent: 'center' },
   logoEmoji: { fontSize: 22 },
   greetingRow: { marginTop: spacing.lg, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

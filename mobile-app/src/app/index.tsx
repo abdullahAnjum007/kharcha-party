@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { Card, Eyebrow, PrimaryButton, Screen, Title } from '@/components/ui';
@@ -5,12 +6,18 @@ import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
 
 export default function WelcomeScreen() {
-  const { setSetupMode } = useAppState();
+  const { setSetupMode, session, hydrated } = useAppState();
+
+  useEffect(() => {
+    if (hydrated && session) router.replace('/home');
+  }, [hydrated, session]);
 
   const begin = (mode: 'create' | 'join') => {
     setSetupMode(mode);
     router.push('/setup');
   };
+
+  if (!hydrated || session) return <Screen scroll={false} />;
 
   return (
     <Screen>

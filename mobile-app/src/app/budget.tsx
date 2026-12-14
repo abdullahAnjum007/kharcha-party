@@ -39,6 +39,7 @@ export default function BudgetScreen() {
       if (isLeader) {
         await lockBudget({ groupId: session.groupId, token: session.token });
       }
+      router.dismissAll();
       router.replace('/home');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Budget save nahi ho saka.');

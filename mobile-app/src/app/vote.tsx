@@ -1,9 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, Eyebrow, PrimaryButton, Screen, Title } from '@/components/ui';
 import { useAppState } from '@/state/AppContext';
-import { assignRandomLeader, castVote, getDashboard, getGroup, type ApiMember, type CastVoteResult } from '@/services/api';
+import { assignRandomLeader, castVote, getDashboard, getGroup, listBudgetSuggestions, type ApiMember, type CastVoteResult } from '@/services/api';
 import { colors, radii, spacing } from '@/theme';
 
 const avatarColors = [colors.orange, colors.purple, colors.lime, '#65C8D0', '#F39BC8', '#F4C85A'];
@@ -17,6 +17,7 @@ export default function VoteScreen() {
   const [randomizing, setRandomizing] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<CastVoteResult | null>(null);
+  const [afterResultTarget, setAfterResultTarget] = useState<'/home' | '/budget' | '/budget-suggestion'>('/budget-suggestion');
 
   const candidateName = members.find((member) => member.id === candidateId)?.name ?? '';
 
@@ -28,13 +29,26 @@ export default function VoteScreen() {
       getGroup({ groupId: session.groupId, token: session.token }),
       getDashboard({ groupId: session.groupId, token: session.token }),
     ])
-      .then(([groupResponse, dashboardResponse]) => {
+      .then(async ([groupResponse, dashboardResponse]) => {
         if (cancelled) return;
         setMembers(groupResponse.data.members);
-        const leaderId = dashboardResponse.data.group.leaderId;
+        const { leaderId, budget } = dashboardResponse.data.group;
         if (leaderId) {
           const leader = groupResponse.data.members.find((member) => member.id === leaderId) ?? null;
           setResult({ outcome: 'ELECTED', round: 0, nextRound: 0, votesReceived: 0, eligibleVoters: 0, results: [], leader });
+
+          const isLeader = leaderId === session.memberId;
+          if (budget.status === 'LOCKED') {
+            setAfterResultTarget('/home');
+          } else {
+            const suggestions = await listBudgetSuggestions({ groupId: session.groupId, token: session.token }).catch(() => null);
+            const alreadySuggested = suggestions?.data.suggestions.some((item) => item.memberId === session.memberId) ?? false;
+            if (alreadySuggested) {
+              setAfterResultTarget(isLeader ? '/budget' : '/home');
+            } else {
+              setAfterResultTarget('/budget-suggestion');
+            }
+          }
         }
       })
       .catch(() => undefined)
@@ -42,8 +56,11 @@ export default function VoteScreen() {
     return () => { cancelled = true; };
   }, [session]));
 
+  const votingInFlight = useRef(false);
+
   const submitVote = async () => {
-    if (!session || !candidateId) return;
+    if (!session || !candidateId || votingInFlight.current) return;
+    votingInFlight.current = true;
     setSaving(true);
     setError('');
     try {
@@ -52,6 +69,7 @@ export default function VoteScreen() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Vote submit nahi ho saka.');
     } finally {
+      votingInFlight.current = false;
       setSaving(false);
     }
   };
@@ -77,7 +95,8 @@ export default function VoteScreen() {
 
   const continueAfterResult = () => {
     setResult(null);
-    router.push('/budget-suggestion');
+    if (afterResultTarget === '/home') router.dismissAll();
+    router.replace(afterResultTarget);
   };
 
   return (

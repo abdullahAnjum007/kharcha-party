@@ -291,3 +291,37 @@ export async function createExpense(input: {
   });
   return decode<{ data: { expense: ApiExpense } }>(response, 'create-expense');
 }
+
+export async function updateExpense(input: {
+  groupId: string;
+  token: string;
+  expenseId: string;
+  title: string;
+  category: string;
+  amount: number;
+  paidByMemberId?: string;
+}) {
+  const response = await apiFetch('update-expense', `${API_URL}/api/v1/groups/${input.groupId}/expenses/${input.expenseId}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${input.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      title: input.title,
+      category: input.category,
+      amount: input.amount,
+      ...(input.paidByMemberId ? { paidByMemberId: input.paidByMemberId } : {}),
+    }),
+  });
+  return decode<{ data: { expense: ApiExpense } }>(response, 'update-expense');
+}
+
+export async function deleteExpense(input: { groupId: string; token: string; expenseId: string }) {
+  const response = await apiFetch('delete-expense', `${API_URL}/api/v1/groups/${input.groupId}/expenses/${input.expenseId}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${input.token}` },
+  });
+  if (logApi) console.log('[API:delete-expense] RESPONSE', { status: response.status, ok: response.ok });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as ErrorEnvelope | null;
+    throw new Error(body?.error?.message ?? 'Expense delete nahi ho saka.');
+  }
+}

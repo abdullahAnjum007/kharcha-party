@@ -22,7 +22,12 @@ export default function BudgetSuggestionScreen() {
       await submitBudgetSuggestion({ groupId: session.groupId, token: session.token, amount: amountNumber });
       const dashboard = await getDashboard({ groupId: session.groupId, token: session.token }).catch(() => null);
       const isLeader = Boolean(dashboard && dashboard.data.group.leaderId === session.memberId);
-      router.replace(isLeader ? '/budget' : '/home');
+      if (isLeader) {
+        router.replace('/budget');
+      } else {
+        router.dismissAll();
+        router.replace('/home');
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Budget suggestion save nahi ho saki.');
     } finally {

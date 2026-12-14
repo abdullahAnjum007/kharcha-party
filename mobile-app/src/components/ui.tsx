@@ -1,6 +1,9 @@
 import { PropsWithChildren, ReactNode } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  PressableProps,
   ScrollView,
   StyleProp,
   StyleSheet,
@@ -11,20 +14,24 @@ import {
   ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, usePathname } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
+import * as Haptics from 'expo-haptics';
 import { colors, radii, spacing } from '@/theme';
 
 export function Screen({ children, scroll = true }: PropsWithChildren<{ scroll?: boolean }>) {
   const content = <View style={styles.screenContent}>{children}</View>;
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      {scroll ? (
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          {content}
-        </ScrollView>
-      ) : (
-        content
-      )}
+      <KeyboardAvoidingView style={styles.safeArea} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {scroll ? (
+          <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            {content}
+          </ScrollView>
+        ) : (
+          content
+        )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -100,29 +107,65 @@ export function ProgressBar({ value }: { value: number }) {
   );
 }
 
-const tabs = [
-  { path: '/home', icon: '🏠', label: 'Home' },
-  { path: '/voice', icon: '🎙️', label: 'Voice log' },
-  { path: '/sheet', icon: '📊', label: 'Sheet' },
+export const tabBarTabs = [
+  { name: 'home', href: '/home', icon: 'home-outline', iconActive: 'home', label: 'Home' },
+  { name: 'voice', href: '/voice', icon: 'mic-outline', iconActive: 'mic', label: 'Voice log' },
+  { name: 'sheet', href: '/sheet', icon: 'stats-chart-outline', iconActive: 'stats-chart', label: 'Sheet' },
 ] as const;
 
-export function BottomNav() {
-  const pathname = usePathname();
+export function TabBarItem({
+  icon,
+  iconActive,
+  label,
+  isFocused,
+  onPress,
+  ...pressableProps
+}: PressableProps & { icon: keyof typeof Ionicons.glyphMap; iconActive: keyof typeof Ionicons.glyphMap; label: string; isFocused?: boolean }) {
   return (
-    <SafeAreaView edges={['bottom']} style={styles.navSafe}>
-      <View style={styles.nav}>
-        {tabs.map((tab) => {
-          const active = pathname === tab.path;
-          return (
-            <Pressable key={tab.path} onPress={() => router.replace(tab.path)} style={styles.navItem}>
-              <Text style={styles.navIcon}>{tab.icon}</Text>
-              <Text style={[styles.navLabel, active && styles.navLabelActive]}>{tab.label}</Text>
-              <View style={[styles.navDot, active && styles.navDotActive]} />
-            </Pressable>
-          );
-        })}
+    <Pressable
+      {...pressableProps}
+      onPress={(event) => {
+        onPress?.(event);
+        if (!isFocused) {
+          try {
+            void Haptics.selectionAsync();
+          } catch {
+            // haptics unavailable on this device/build — ignore
+          }
+        }
+      }}
+      android_ripple={{ color: colors.lime, borderless: true, radius: 36 }}
+      style={({ pressed }) => [styles.navItem, pressed && Platform.OS === 'ios' && styles.navItemPressed]}
+    >
+      <View style={[styles.navItemPill, isFocused && styles.navItemPillActive]}>
+        <Ionicons name={isFocused ? iconActive : icon} size={19} color={isFocused ? colors.background : colors.muted} />
+        {isFocused ? <Text style={styles.navLabelActive}>{label}</Text> : null}
       </View>
-    </SafeAreaView>
+    </Pressable>
+  );
+}
+
+// Note: `expo-router/ui`'s <TabList> must sit directly under <Tabs> (or be unwrapped one
+// level via asChild) — the router statically scans that JSX for <TabTrigger> children to
+// register routes, it doesn't render components to look inside them. So this wraps content
+// passed to it via <TabList asChild><TabBarBackground>...triggers...</TabBarBackground></TabList>
+// rather than building the TabList/TabTrigger tree itself.
+export function TabBarBackground({ children }: PropsWithChildren) {
+  return (
+    <View style={styles.navFloatWrap} pointerEvents="box-none">
+      <SafeAreaView edges={['bottom']} style={styles.navSafe}>
+        <View style={styles.navPill}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 90}
+            tint={Platform.OS === 'ios' ? 'systemChromeMaterialDark' : 'dark'}
+            experimentalBlurMethod={Platform.OS === 'android' ? 'dimezisBlurView' : undefined}
+            style={styles.navPillFill}
+          />
+          <View style={[styles.navPillFill, styles.navPillOverlay]} />
+          <View style={styles.nav}>{children}</View>
+        </View>
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -160,12 +203,25 @@ const styles = StyleSheet.create({
   sectionTitle: { color: colors.white, fontSize: 21, fontWeight: '900', letterSpacing: -0.4 },
   progressTrack: { height: 10, borderRadius: radii.pill, backgroundColor: colors.line, overflow: 'hidden' },
   progressFill: { height: '100%', borderRadius: radii.pill, backgroundColor: colors.lime },
-  navSafe: { backgroundColor: colors.card },
-  nav: { minHeight: 72, maxWidth: 680, width: '100%', alignSelf: 'center', flexDirection: 'row', borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.card, paddingHorizontal: spacing.md },
-  navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  navIcon: { fontSize: 19 },
-  navLabel: { color: colors.muted, fontSize: 11, fontWeight: '800' },
-  navLabelActive: { color: colors.lime },
-  navDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: 'transparent', marginTop: 2 },
-  navDotActive: { backgroundColor: colors.lime },
+  navFloatWrap: { backgroundColor: 'transparent', paddingHorizontal: spacing.lg, paddingBottom: spacing.xs },
+  navSafe: { backgroundColor: 'transparent' },
+  navPill: {
+    maxWidth: 420,
+    width: '100%',
+    alignSelf: 'center',
+    borderRadius: 999,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  navPillFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  navPillOverlay: {
+    backgroundColor: Platform.OS === 'ios' ? 'rgba(17,16,15,0.35)' : 'rgba(17,16,15,0.6)',
+  },
+  nav: { flexDirection: 'row', paddingHorizontal: spacing.xs, paddingVertical: spacing.xs },
+  navItem: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  navItemPressed: { opacity: 0.5 },
+  navItemPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 999, overflow: 'hidden', backgroundColor: 'transparent' },
+  navItemPillActive: { backgroundColor: colors.lime },
+  navLabelActive: { color: colors.background, fontSize: 12, fontWeight: '800' },
 });

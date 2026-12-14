@@ -1,23 +1,26 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { BottomNav, Card, Eyebrow, Screen } from '@/components/ui';
+import { Card, Eyebrow, Screen } from '@/components/ui';
 import { formatRupees } from '@/data/mockData';
 import { useAppState } from '@/state/AppContext';
 import { colors, radii, spacing } from '@/theme';
 import {
+  deleteExpense,
   getDashboard,
   getGroup,
   listExpenses,
   listVoiceDrafts,
   reviewVoiceDraft,
   setExpenseStatus,
+  updateExpense,
   updateVoiceDraft,
   type ApiExpense,
   type ApiMember,
   type DashboardResponse,
   type VoiceDraft,
 } from '@/services/api';
+import { useGroupEvents } from '@/hooks/useGroupEvents';
 
 const categories = ['Food', 'Transport', 'Hotel', 'Shopping', 'Entertainment', 'Extra'] as const;
 const categoryEmoji: Record<string, string> = {
@@ -44,6 +47,16 @@ export default function SheetScreen() {
   const [error, setError] = useState('');
   const [approvingId, setApprovingId] = useState<string | null>(null);
 
+  const [actionsFor, setActionsFor] = useState<ApiExpense | null>(null);
+  const [editingExpense, setEditingExpense] = useState<ApiExpense | null>(null);
+  const [expenseTitle, setExpenseTitle] = useState('');
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseCategory, setExpenseCategory] = useState<string | null>(null);
+  const [expensePaidBy, setExpensePaidBy] = useState<string | null>(null);
+  const [expenseSaving, setExpenseSaving] = useState(false);
+  const [expenseError, setExpenseError] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
   const isLeader = Boolean(dashboard && session && dashboard.group.leaderId === session.memberId);
 
   const loadAll = useCallback(async () => {
@@ -65,6 +78,7 @@ export default function SheetScreen() {
   }, [session]);
 
   useFocusEffect(useCallback(() => { void loadAll(); }, [loadAll]));
+  useGroupEvents(session?.groupId, session?.token, () => void loadAll());
 
   const openEditor = (draft: VoiceDraft) => {
     setEditing(draft);
@@ -111,6 +125,62 @@ export default function SheetScreen() {
     } finally {
       setApprovingId(null);
     }
+  };
+
+  const openExpenseEditor = (expense: ApiExpense) => {
+    setActionsFor(null);
+    setEditingExpense(expense);
+    setExpenseTitle(expense.title);
+    setExpenseAmount(expense.amount.toString());
+    setExpenseCategory(expense.category);
+    setExpensePaidBy(expense.paidBy?.id ?? null);
+    setExpenseError('');
+  };
+
+  const saveExpense = async () => {
+    if (!session || !editingExpense) return;
+    const amountNumber = Number(expenseAmount);
+    if (expenseTitle.trim().length < 2) { setExpenseError('Title thoda lamba likho.'); return; }
+    if (!amountNumber || amountNumber <= 0) { setExpenseError('Sahi amount likho.'); return; }
+    if (!expenseCategory) { setExpenseError('Category chuno.'); return; }
+    setExpenseSaving(true);
+    setExpenseError('');
+    try {
+      await updateExpense({
+        groupId: session.groupId,
+        token: session.token,
+        expenseId: editingExpense.id,
+        title: expenseTitle.trim(),
+        category: expenseCategory,
+        amount: amountNumber,
+        paidByMemberId: expensePaidBy ?? undefined,
+      });
+      setEditingExpense(null);
+      await loadAll();
+    } catch (reason) {
+      setExpenseError(reason instanceof Error ? reason.message : 'Expense update nahi ho saka.');
+    } finally {
+      setExpenseSaving(false);
+    }
+  };
+
+  const confirmDeleteExpense = (expense: ApiExpense) => {
+    setActionsFor(null);
+    Alert.alert('Expense delete karein?', `"${expense.title}" (${formatRupees(expense.amount)}) hamesha ke liye hat jayega.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          if (!session) return;
+          setDeletingId(expense.id);
+          void deleteExpense({ groupId: session.groupId, token: session.token, expenseId: expense.id })
+            .then(() => loadAll())
+            .catch(() => undefined)
+            .finally(() => setDeletingId(null));
+        },
+      },
+    ]);
   };
 
   const pendingExpenses = expenses.filter((expense) => expense.status === 'PENDING');
@@ -192,7 +262,12 @@ export default function SheetScreen() {
         <Card style={styles.tableCard}>
           {expenses.length ? (
             expenses.map((expense, index) => (
-              <View key={expense.id} style={[styles.row, index < expenses.length - 1 && styles.rowBorder]}>
+              <Pressable
+                key={expense.id}
+                onLongPress={isLeader ? () => setActionsFor(expense) : undefined}
+                disabled={deletingId === expense.id}
+                style={[styles.row, index < expenses.length - 1 && styles.rowBorder]}
+              >
                 <View style={styles.personColumn}>
                   <View style={styles.personLine}>
                     <View style={styles.emojiBox}><Text>{categoryEmoji[expense.category] ?? '💸'}</Text></View>
@@ -205,8 +280,10 @@ export default function SheetScreen() {
                   </View>
                 </View>
                 <View style={styles.categoryColumn}><Text style={styles.category}>{expense.category}</Text></View>
-                <View style={styles.amountColumn}><Text style={styles.amount}>{formatRupees(expense.amount)}</Text></View>
-              </View>
+                <View style={styles.amountColumn}>
+                  {deletingId === expense.id ? <ActivityIndicator size="small" color={colors.muted} /> : <Text style={styles.amount}>{formatRupees(expense.amount)}</Text>}
+                </View>
+              </Pressable>
             ))
           ) : (
             <Text style={styles.emptyText}>Abhi tak koi entry nahi hui.</Text>
@@ -231,7 +308,6 @@ export default function SheetScreen() {
           ) : null}
         </Card>
       </Screen>
-      <BottomNav />
 
       <Modal transparent animationType="slide" visible={Boolean(editing)} onRequestClose={() => { if (!saving) setEditing(null); }}>
         <View style={styles.overlay}>
@@ -267,6 +343,60 @@ export default function SheetScreen() {
             <Pressable disabled={saving} onPress={() => void save(true)} style={styles.acceptButton}>
               {saving ? <ActivityIndicator color={colors.background} /> : <Text style={styles.acceptText}>Save & accept entry ✓</Text>}
             </Pressable>
+          </ScrollView>
+        </View>
+      </Modal>
+
+      <Modal transparent animationType="fade" visible={Boolean(actionsFor)} onRequestClose={() => setActionsFor(null)}>
+        <Pressable style={styles.actionsOverlay} onPress={() => setActionsFor(null)}>
+          <View style={styles.actionsCard}>
+            <Text style={styles.actionsTitle}>{actionsFor?.title}</Text>
+            <Text style={styles.actionsMeta}>{actionsFor ? formatRupees(actionsFor.amount) : ''} · {actionsFor?.category}</Text>
+            <Pressable onPress={() => actionsFor && openExpenseEditor(actionsFor)} style={styles.actionsButton}>
+              <Text style={styles.actionsButtonText}>✏️ Edit</Text>
+            </Pressable>
+            <Pressable onPress={() => actionsFor && confirmDeleteExpense(actionsFor)} style={styles.actionsButton}>
+              <Text style={[styles.actionsButtonText, styles.actionsDeleteText]}>🗑️ Delete</Text>
+            </Pressable>
+            <Pressable onPress={() => setActionsFor(null)} style={styles.actionsCancel}>
+              <Text style={styles.actionsCancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
+
+      <Modal transparent animationType="slide" visible={Boolean(editingExpense)} onRequestClose={() => { if (!expenseSaving) setEditingExpense(null); }}>
+        <View style={styles.overlay}>
+          <ScrollView style={styles.editorCard} contentContainerStyle={styles.editorContent} keyboardShouldPersistTaps="handled">
+            <Text style={styles.editorEyebrow}>EXPENSE EDITOR</Text>
+            <Text style={styles.editorTitle}>Entry theek karo</Text>
+
+            <Text style={styles.inputLabel}>Kahan kharcha hua?</Text>
+            <TextInput value={expenseTitle} onChangeText={setExpenseTitle} placeholder="e.g. Dinner scene" placeholderTextColor={colors.muted} style={styles.input} />
+            <Text style={styles.inputLabel}>Amount (PKR)</Text>
+            <TextInput value={expenseAmount} onChangeText={(value) => setExpenseAmount(value.replace(/\D/g, ''))} keyboardType="number-pad" placeholder="e.g. 8200" placeholderTextColor={colors.muted} style={styles.input} />
+
+            <Text style={styles.inputLabel}>Category</Text>
+            <View style={styles.chips}>{categories.map((item) => (
+              <Pressable key={item} onPress={() => setExpenseCategory(item)} style={[styles.chip, expenseCategory === item && styles.chipActive]}>
+                <Text style={[styles.chipText, expenseCategory === item && styles.chipTextActive]}>{item}</Text>
+              </Pressable>
+            ))}</View>
+
+            <Text style={styles.inputLabel}>Paid by</Text>
+            <View style={styles.chips}>{members.map((member) => (
+              <Pressable key={member.id} onPress={() => setExpensePaidBy(member.id)} style={[styles.chip, expensePaidBy === member.id && styles.chipActive]}>
+                <Text style={[styles.chipText, expensePaidBy === member.id && styles.chipTextActive]}>{member.name}</Text>
+              </Pressable>
+            ))}</View>
+
+            {expenseError ? <Text style={styles.error}>{expenseError}</Text> : null}
+            <View style={styles.editorActions}>
+              <Pressable disabled={expenseSaving} onPress={() => setEditingExpense(null)} style={[styles.editorButton, styles.cancelButton]}><Text style={styles.cancelText}>Cancel</Text></Pressable>
+              <Pressable disabled={expenseSaving} onPress={() => void saveExpense()} style={[styles.editorButton, styles.saveButton]}>
+                {expenseSaving ? <ActivityIndicator color={colors.background} /> : <Text style={styles.saveText}>Save</Text>}
+              </Pressable>
+            </View>
           </ScrollView>
         </View>
       </Modal>
@@ -328,6 +458,15 @@ const styles = StyleSheet.create({
   payment: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: '#D9784E', paddingTop: spacing.sm },
   paymentText: { color: colors.background, fontSize: 12, fontWeight: '700' },
   paymentAmount: { color: colors.background, fontSize: 12, fontWeight: '900' },
+  actionsOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
+  actionsCard: { width: '100%', maxWidth: 420, borderRadius: radii.large, backgroundColor: colors.cardElevated, padding: spacing.lg, gap: spacing.xs, borderWidth: 1, borderColor: colors.line },
+  actionsTitle: { color: colors.white, fontSize: 17, fontWeight: '900' },
+  actionsMeta: { color: colors.muted, fontSize: 12, marginBottom: spacing.sm },
+  actionsButton: { minHeight: 48, borderRadius: radii.medium, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', marginTop: spacing.xs },
+  actionsButtonText: { color: colors.white, fontSize: 14, fontWeight: '800' },
+  actionsDeleteText: { color: colors.danger },
+  actionsCancel: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: spacing.xs },
+  actionsCancelText: { color: colors.muted, fontSize: 13, fontWeight: '800' },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'flex-end' },
   editorCard: { maxHeight: '92%', backgroundColor: colors.cardElevated, borderTopLeftRadius: radii.large, borderTopRightRadius: radii.large },
   editorContent: { padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.xxl },
